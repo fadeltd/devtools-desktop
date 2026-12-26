@@ -17,21 +17,23 @@ INTER = ROOT / "crates/devtools-app/assets/fonts/Inter.ttf"
 # Inter has no command key symbol.
 SYMBOLS = "/System/Library/Fonts/SFNS.ttf"
 
-# In upload order. The names are those of the `store_shots` test in app.rs.
+# In upload order, and at most 10: App Store Connect takes no more. The names are those of the `store_shots` test in app.rs.
 SHOTS = [
     ("json", "Developer tools that stay offline", "Nothing you paste leaves your Mac, and nothing is saved unless you save it."),
     ("diff", "See exactly what changed", "Compare two texts or files line by line."),
     ("jwt", "Read a token without sending it anywhere", "See the header, payload, claims and expiry of a JWT."),
+    ("convert", "Convert YAML, TOML and JSON", "Anchors and merge keys are written out, and numbers keep every digit."),
     ("hmac", "Check a webhook signature", "Sign with a hidden key and compare the result. The key is never saved."),
     ("hash", "Verify a download", "Drop in a file and paste its checksum to see if they match."),
+    ("list", "Clean up a list", "Sort lines, remove duplicates and trim spaces."),
+    ("stats", "Count words and characters", "Sentences, lines and paragraphs too. An emoji counts as one character."),
     ("base64", "Encode and decode Base64", "Works with text and any file."),
-    ("url", "Escape URLs correctly", "Encode a component, a full URL or form data."),
     ("palette", "Jump to any tool", "Press ⌘K and start typing."),
 ]
 
 WIDTH, HEIGHT = 2880, 1800  # A size App Store Connect accepts.
-SCALE = 2.25  # Pixels per point, as in the test.
-MARGIN = round(8 * SCALE)  # What the test harness leaves around the app.
+APP_WIDTH, APP_HEIGHT = 2250, 1395  # As in the test, which leaves a margin around it.
+SCALE = 2.25  # Pixels per point of the window frame.
 BAR = round(28 * SCALE)
 RADIUS = round(10 * SCALE)
 BELOW_WINDOW = 72
@@ -88,7 +90,8 @@ def window(app):
 
 
 def page(raw, title, subtitle):
-    app = raw.convert("RGB").crop((MARGIN, MARGIN, raw.width - MARGIN, raw.height - MARGIN))
+    left, top = (raw.width - APP_WIDTH) // 2, (raw.height - APP_HEIGHT) // 2
+    app = raw.convert("RGB").crop((left, top, left + APP_WIDTH, top + APP_HEIGHT))
     framed = window(app)
     image = Image.new("RGB", (WIDTH, HEIGHT), PAGE)
     x, y = (WIDTH - framed.width) // 2, HEIGHT - framed.height - BELOW_WINDOW

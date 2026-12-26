@@ -1135,13 +1135,15 @@ mod tests {
 
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/app-store-raw");
         std::fs::create_dir_all(&folder).unwrap();
-        // The harness leaves 8 points around the app, which the script crops.
-        let store = || {
-            let mut harness = harness_scaled(1016.0, 636.0, 2.25);
+        // Every window is 2250 × 1395 pixels, plus the 8 points that the
+        // harness leaves around the app, which the script crops.
+        let store_scaled = |scale: f32| {
+            let mut harness = harness_scaled(2250.0 / scale + 16.0, 1395.0 / scale + 16.0, scale);
             harness.ctx.set_os(egui::os::OperatingSystem::Mac);
             harness.run_steps(2);
             harness
         };
+        let store = || store_scaled(2.25);
         // For results that have no label of their own to wait for.
         let settle = |harness: &mut Harness<'static, Option<App>>| {
             for _ in 0..60 {
@@ -1239,11 +1241,41 @@ mod tests {
         unfocus(&base64);
         shot(&mut base64, "base64");
 
-        let mut url = store();
-        open_tool(&mut url, "url encoder");
-        type_into(&mut url, "url-input", "coffee & cake near Café Zoë, open now? 50% off");
-        settle(&mut url);
-        unfocus(&url);
-        shot(&mut url, "url");
+        let mut convert = store();
+        open_tool(&mut convert, "yaml");
+        type_into(
+            &mut convert,
+            "convert-input",
+            "defaults: &defaults\n  image: web:2.4\n  retries: 3\n\nstaging:\n  <<: *defaults\n  debug: true\n\nproduction:\n  <<: *defaults\n  replicas: 6\n  regions: [sin, nrt]\n",
+        );
+        wait_for(&mut convert, "merge key");
+        unfocus(&convert);
+        shot(&mut convert, "convert");
+
+        let mut list = store();
+        open_tool(&mut list, "dedupe");
+        list.get_by_role_and_label(Role::ComboBox, "Duplicates").click();
+        list.run_steps(2);
+        click(&mut list, "Remove");
+        type_into(
+            &mut list,
+            "list-input",
+            "web-10.example.com\nweb-2.example.com\ndb-1.example.com\nweb-1.example.com\ncache-3.example.com\nweb-2.example.com\nweb-11.example.com\ndb-2.example.com\ncache-1.example.com\nweb-3.example.com\ndb-1.example.com\nqueue-1.example.com\nweb-10.example.com\ncache-2.example.com\nweb-20.example.com\n",
+        );
+        wait_for(&mut list, "15 → 12 lines");
+        unfocus(&list);
+        shot(&mut list, "list");
+
+        // The notes next to the numbers need a wider window.
+        let mut stats = store_scaled(1.875);
+        open_tool(&mut stats, "word count");
+        type_into(
+            &mut stats,
+            "stats-input",
+            "Version 2.4 is here 🎉\n\nThis release makes search faster and adds shared folders. Search now finds results as you type, even in large projects.\n\nShared folders let your team work on the same files. Invite people by name, choose what they can change, and see who edited each file last.\n\nWe also fixed 14 bugs. Thank you to everyone who reported one! 💙\n",
+        );
+        wait_for(&mut stats, "Longest line");
+        unfocus(&stats);
+        shot(&mut stats, "stats");
     }
 }

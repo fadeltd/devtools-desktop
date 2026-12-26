@@ -9,7 +9,8 @@ An offline developer toolbox for macOS, Windows and Linux, written in Rust. It i
 | | |
 |---|---|
 | ![The Diff Checker, with changed words highlighted in red and green](docs/app-store/02-diff.png) | ![The JWT Decoder, showing a token's header, payload and expiry](docs/app-store/03-jwt.png) |
-| ![Hash / HMAC, showing that a file matches a pasted SHA-256 checksum](docs/app-store/05-hash.png) | ![The command palette, listing every tool](docs/app-store/08-palette.png) |
+| ![YAML / TOML / JSON, converting YAML with anchors to JSON](docs/app-store/04-convert.png) | ![Hash / HMAC, showing that a file matches a pasted SHA-256 checksum](docs/app-store/06-hash.png) |
+| ![List Tools, with a list of servers sorted and its duplicates removed](docs/app-store/07-list.png) | ![Text Stats, counting the characters, words and lines of a release note](docs/app-store/08-stats.png) |
 
 ## Tools
 
