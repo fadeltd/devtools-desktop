@@ -2,7 +2,7 @@
 
 An offline developer toolbox for macOS, Windows and Linux, written in Rust. It is the desktop companion to [devtools.fadeltd.dev](https://devtools.fadeltd.dev).
 
-**Nothing you paste leaves your machine.** The app makes no network requests: no telemetry, no update checks. It writes nothing to disk except files you choose to save.
+**Nothing you paste leaves your machine.** The app makes no network requests: no telemetry, no update checks. It writes nothing to disk except files you choose to save. (macOS keeps its own cache of the app's compiled graphics code, as it does for every app. It contains nothing you typed.)
 
 ## Tools
 
