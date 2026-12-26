@@ -7,6 +7,7 @@
 pub mod base64;
 pub mod diff;
 mod error;
+pub mod hash;
 pub mod json;
 mod position;
 pub mod url;
