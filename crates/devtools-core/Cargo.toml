@@ -1,0 +1,18 @@
+[package]
+name = "devtools-core"
+description = "The engines behind DevTools Desktop: pure functions, no UI and no I/O"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64 = "0.23"
+serde = "1"
+serde_json = "1.0.157"
+similar = { version = "3.3", features = ["inline", "unicode"] }

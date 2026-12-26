@@ -1,0 +1,65 @@
+# DevTools Desktop
+
+An offline developer toolbox for macOS, Windows and Linux, written in Rust. It is the desktop companion to [devtools.fadeltd.dev](https://devtools.fadeltd.dev).
+
+**Nothing you paste leaves your machine.** The app makes no network requests: no telemetry, no update checks. It writes nothing to disk except files you choose to save. (macOS keeps its own cache of the app's compiled graphics code, as it does for every app. It contains nothing you typed.)
+
+## Tools
+
+- **JSON Formatter:** pretty-print, minify, sort keys and validate, with the line and column of any error. Only whitespace changes, so `1e5`, `1.0` and 20-digit integers come out exactly as they went in. It tells you which integers JavaScript would get wrong.
+- **Diff Checker:** a line diff with changed words highlighted. Differences in line endings are reported once instead of marking every line.
+- **Base64:** standard and URL-safe, for text and for any file. Bytes that are not text are offered as a file, never shown with replacement characters.
+
+Press `Cmd+K` or `Ctrl+K` to jump between tools. Drop a file on the window to open it, or use **Open…** (dropping files does not work under Wayland on Linux). Files can be up to 100 MB (10 MB per side in Diff); text over 256 KB opens read-only.
+
+Pasting turns Windows line breaks (`\r\n`) into `\n`, as browsers do. Open the file instead when they matter, for example to compare line endings or to encode the exact bytes.
+
+## Install
+
+Download the latest version from [Releases](https://github.com/fadeltd/devtools-desktop/releases/latest).
+
+| System | File |
+|---|---|
+| macOS 11 or later, Apple Silicon or Intel | `DevTools-macos-universal.dmg` |
+| Windows 10 or later, 64-bit | `DevTools-windows-x64-setup.exe` |
+| Linux, 64-bit | `DevTools-linux-x64.AppImage` or `DevTools-linux-x64.deb` |
+
+The Windows installer is not signed yet, so SmartScreen warns about it. Choose **More info**, then **Run anyway**.
+
+## Build from source
+
+You need [rustup](https://rustup.rs), which installs the right Rust version by itself.
+
+```sh
+cargo run --release -p devtools-app
+cargo test --workspace
+```
+
+The code is two crates. `crates/devtools-core` holds the engines: pure functions with no UI and no I/O. `crates/devtools-app` is the window, built with [egui](https://github.com/emilk/egui).
+
+## Releasing
+
+1. Set the same version in `Cargo.toml` and `Packager.toml`, and commit.
+2. Push a tag such as `v0.1.0`. The Release workflow tests, builds and signs everything, then publishes the release once all platforms have succeeded.
+
+To try the packages first, run the Release workflow by hand from the Actions tab. That builds them unsigned and publishes nothing.
+
+### Signing for macOS
+
+A tagged release fails without these repository secrets. They need a paid Apple Developer membership.
+
+1. In Xcode, open **Settings > Accounts > Manage Certificates** and create a **Developer ID Application** certificate. In Keychain Access, export it with its private key as a `.p12` file with a password.
+2. In App Store Connect, open **Users and Access > Integrations** and create a team API key with the Developer role. Download the `.p8` file, and note the key ID and the issuer ID.
+3. Store them. Commands without a file ask for the value, so it stays out of your shell history.
+
+```sh
+base64 -i certificate.p12 | gh secret set APPLE_CERTIFICATE
+gh secret set APPLE_CERTIFICATE_PASSWORD
+gh secret set APPLE_NOTARY_KEY < AuthKey_XXXXXXXXXX.p8
+gh secret set APPLE_NOTARY_KEY_ID
+gh secret set APPLE_NOTARY_ISSUER
+```
+
+## License
+
+[MIT](LICENSE). The bundled fonts have their own licence; see [NOTICE](NOTICE).

@@ -1,0 +1,13 @@
+DevTools Desktop is licensed under the MIT License. See LICENSE.
+
+That licence covers the source code. It does not cover the bundled fonts, which are third-party works under the SIL Open Font License 1.1:
+
+  Inter            Copyright 2020 The Inter Project Authors
+                   https://github.com/rsms/inter
+                   crates/devtools-app/assets/fonts/Inter-LICENSE.txt
+
+  JetBrains Mono   Copyright 2020 The JetBrains Mono Project Authors
+                   https://github.com/JetBrains/JetBrainsMono
+                   crates/devtools-app/assets/fonts/JetBrainsMono-LICENSE.txt
+
+Released packages include THIRD-PARTY-LICENSES.txt, which lists every library built into the app.
