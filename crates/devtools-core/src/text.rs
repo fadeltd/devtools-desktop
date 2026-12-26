@@ -1,5 +1,5 @@
-//! Whitespace, line and ordering rules shared by the text tools. They follow
-//! JavaScript, so results match the web version.
+//! Rules about text that several tools share. Those for whitespace, lines and
+//! order follow JavaScript, so results match the web version.
 
 use icu_collator::options::{CollatorOptions, Strength};
 use icu_collator::preferences::CollationNumericOrdering;
@@ -40,6 +40,15 @@ pub(crate) fn collator(numeric: bool, case_sensitive: bool) -> CollatorBorrowed<
     let mut options = CollatorOptions::default();
     options.strength = Some(if case_sensitive { Strength::Tertiary } else { Strength::Secondary });
     Collator::try_new(preferences, options).expect("the root collation is compiled in")
+}
+
+/// Values can be megabytes long, and nobody wants them in a sentence.
+pub(crate) fn short(value: &str) -> String {
+    const MAX: usize = 40;
+    match value.char_indices().nth(MAX) {
+        Some((end, _)) => format!("{}…", &value[..end]),
+        None => value.to_owned(),
+    }
 }
 
 #[cfg(test)]

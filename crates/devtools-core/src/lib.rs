@@ -5,6 +5,7 @@
 //! serve the desktop app, a CLI and tests.
 
 pub mod base64;
+pub mod convert;
 pub mod diff;
 mod error;
 pub mod hash;

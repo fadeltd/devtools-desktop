@@ -51,7 +51,7 @@ pub struct LossyNumber {
 pub const MAX_LOSSY: usize = 100;
 
 /// Indenting deeply nested input grows with the square of its depth.
-const MAX_OUTPUT: usize = 512 * 1024 * 1024;
+pub(crate) const MAX_OUTPUT: usize = 512 * 1024 * 1024;
 
 pub fn format(input: &str, options: &Options) -> Result<Formatted, ToolError> {
     format_within(input, options, MAX_OUTPUT)
@@ -112,8 +112,14 @@ pub(crate) fn members(json: &str) -> Option<Vec<(Cow<'_, str>, &str)>> {
     Some(members)
 }
 
-/// Turn a `serde_json` error into one that says what to do.
 fn explain(input: &str, error: &serde_json::Error) -> ToolError {
+    let (error, offset) = diagnose(input, error);
+    error.at(Position::at(input, offset))
+}
+
+/// Turn a `serde_json` error into one that says what to do, and find its byte
+/// offset.
+pub(crate) fn diagnose(input: &str, error: &serde_json::Error) -> (ToolError, usize) {
     let full = error.to_string();
     let reason = full.split(" at line ").next().unwrap_or(&full);
     let mut offset = if error.is_eof() { input.len() } else { byte_offset(input, error) };
@@ -161,9 +167,9 @@ fn explain(input: &str, error: &serde_json::Error) -> ToolError {
         ),
         other => (other, None),
     };
-    let mut result = ToolError::new(ErrorKind::Invalid, message).at(Position::at(input, offset));
+    let mut result = ToolError::new(ErrorKind::Invalid, message);
     result.hint = hint;
-    result
+    (result, offset)
 }
 
 /// `serde_json` gives a line, ended only by `\n`, and a column in bytes.
@@ -178,7 +184,7 @@ fn byte_offset(input: &str, error: &serde_json::Error) -> usize {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Token<'a> {
+pub(crate) enum Token<'a> {
     Open(char),
     Close(char),
     Colon,
@@ -188,13 +194,14 @@ enum Token<'a> {
 }
 
 /// Splits text that is already known to be valid JSON.
-struct Lexer<'a> {
+pub(crate) struct Lexer<'a> {
     text: &'a str,
-    offset: usize,
+    /// Where the last token ended.
+    pub(crate) offset: usize,
 }
 
 impl<'a> Lexer<'a> {
-    fn new(text: &'a str) -> Self {
+    pub(crate) fn new(text: &'a str) -> Self {
         Self { text, offset: 0 }
     }
 }
@@ -233,8 +240,8 @@ impl<'a> Iterator for Lexer<'a> {
     }
 }
 
-struct Writer {
-    out: String,
+pub(crate) struct Writer {
+    pub(crate) out: String,
     /// One level of indentation, or `None` to minify.
     indent: Option<&'static str>,
     depth: usize,
@@ -244,7 +251,7 @@ struct Writer {
 }
 
 impl Writer {
-    fn new(style: Style, capacity: usize, max: usize) -> Self {
+    pub(crate) fn new(style: Style, capacity: usize, max: usize) -> Self {
         let indent = match style {
             Style::Two => Some("  "),
             Style::Four => Some("    "),
@@ -254,7 +261,7 @@ impl Writer {
         Self { out: String::with_capacity(capacity), indent, depth: 0, opened: false, max }
     }
 
-    fn write(&mut self, token: Token) -> Result<(), ToolError> {
+    pub(crate) fn write(&mut self, token: Token) -> Result<(), ToolError> {
         let was_opened = std::mem::replace(&mut self.opened, matches!(token, Token::Open(_)));
         if let Token::Close(c) = token {
             self.depth -= 1;
@@ -448,6 +455,19 @@ fn shown_by_javascript(double: f64, literal: &str, exact: String) -> String {
     if shortest == literal { exact } else { shortest }
 }
 
+/// What JavaScript makes of an integer that a double cannot hold exactly.
+/// `None` for one that it can, and for anything that is not an integer.
+pub(crate) fn rounded_by_javascript(literal: &str) -> Option<String> {
+    let digits = literal.strip_prefix('-').unwrap_or(literal);
+    // Every integer of up to 15 digits fits in a double.
+    if digits.len() < 16 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let double = literal.parse::<f64>().ok()?;
+    let exact = format!("{double:.0}");
+    (exact != literal).then(|| shown_by_javascript(double, literal, exact))
+}
+
 fn find_lossy(input: &str) -> (Vec<LossyNumber>, usize) {
     let mut lossy = Vec::new();
     let mut total = 0;
@@ -455,19 +475,12 @@ fn find_lossy(input: &str) -> (Vec<LossyNumber>, usize) {
     let mut lexer = Lexer::new(input);
     while let Some(token) = lexer.next() {
         let Token::Scalar(literal) = token else { continue };
-        let digits = literal.strip_prefix('-').unwrap_or(literal);
-        // Every integer of up to 15 digits fits in a double.
-        if digits.len() < 16 || !digits.bytes().all(|b| b.is_ascii_digit()) {
-            continue;
-        }
-        let Ok(double) = literal.parse::<f64>() else { continue };
-        let exact = format!("{double:.0}");
-        if exact != literal {
+        if let Some(as_double) = rounded_by_javascript(literal) {
             total += 1;
             if lossy.len() < MAX_LOSSY {
                 lossy.push(LossyNumber {
                     literal: literal.to_owned(),
-                    as_double: shown_by_javascript(double, literal, exact),
+                    as_double,
                     position: cursor.advance_to(lexer.offset - literal.len()),
                 });
             }
