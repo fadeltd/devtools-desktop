@@ -372,6 +372,128 @@ mod tests {
         harness.get_by_label("Save as file…");
     }
 
+    fn undo(harness: &mut Harness<'static, Option<App>>, id: &'static str) {
+        harness.ctx.memory_mut(|memory| memory.request_focus(Id::unique(id)));
+        harness.step();
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+        harness.run_steps(2);
+    }
+
+    const SHA256_ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    #[test]
+    fn hashes_text_and_recognises_a_pasted_hash() {
+        let mut harness = harness();
+        open_tool(&mut harness, "sha256");
+        harness.get_by_label("HMAC");
+        type_into(&mut harness, "hash-input", "abc");
+        wait_for(&mut harness, SHA256_ABC);
+        assert!(shows(&harness, "900150983cd24fb0d6963f7d28e17f72"));
+        type_into(&mut harness, "hash-expected", &format!("sha256:{}", SHA256_ABC.to_uppercase()));
+        wait_for(&mut harness, "Matches SHA-256");
+        harness.get_by_label("Base64url").click();
+        harness.step();
+        wait_for(&mut harness, "ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0");
+        type_into(&mut harness, "hash-input", "d");
+        wait_for(&mut harness, "No match");
+    }
+
+    #[test]
+    fn points_out_the_newline_that_echo_adds() {
+        let mut harness = harness();
+        open_tool(&mut harness, "sha256");
+        harness.get_by_label("HMAC");
+        type_into(&mut harness, "hash-expected", SHA256_ABC);
+        type_into(&mut harness, "hash-input", "abc\n");
+        wait_for(&mut harness, "No match");
+        wait_for(&mut harness, "Ends with a line break");
+        harness.get_by_label("Ignore one final line break").click();
+        harness.step();
+        wait_for(&mut harness, "Matches SHA-256");
+    }
+
+    #[test]
+    fn a_dropped_file_is_hashed_byte_for_byte() {
+        let mut harness = harness();
+        open_tool(&mut harness, "sha256");
+        harness.get_by_label("HMAC");
+        // printf '\xff\r\n' | md5
+        drop_files(&mut harness, &[("pixel.bin", b"\xff\r\n")]);
+        wait_for(&mut harness, "99bdabbc213b859aced015a18d1374a7");
+        harness.get_by_label("pixel.bin");
+        assert!(!shows(&harness, "Ends with a line break"));
+    }
+
+    #[test]
+    fn signs_with_a_hidden_key_that_cannot_be_saved() {
+        let mut harness = harness();
+        open_tool(&mut harness, "hmac");
+        assert!(!shows(&harness, "Not saved"));
+        harness.get_by_label("HMAC").click();
+        harness.step();
+        harness.get_by_label("Not saved");
+        type_into(&mut harness, "hash-input", "what do ya want for nothing?");
+        wait_for(&mut harness, "Enter a key");
+        type_into(&mut harness, "hash-key", "Jefe");
+        wait_for(&mut harness, "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+        assert!(!shows(&harness, "Jefe"));
+        assert!(!shows(&harness, "Save…"));
+        harness.get_by_label("Show").click();
+        harness.step();
+        wait_for(&mut harness, "Jefe");
+    }
+
+    #[test]
+    fn explains_a_bad_key_without_showing_it() {
+        let mut harness = harness();
+        open_tool(&mut harness, "hmac");
+        harness.get_by_label("HMAC").click();
+        harness.step();
+        harness.get_by_label("Not saved");
+        type_into(&mut harness, "hash-input", "abc");
+        type_into(&mut harness, "hash-key", "4a6g");
+        harness.get_by_label("Hex").click();
+        harness.step();
+        wait_for(&mut harness, "'g' is not a hex digit");
+        wait_for(&mut harness, "Line 1, column 4");
+        assert!(!shows(&harness, "4a6g"));
+    }
+
+    #[test]
+    fn points_out_a_key_pasted_with_its_line_break() {
+        let mut harness = harness();
+        open_tool(&mut harness, "hmac");
+        harness.get_by_label("HMAC").click();
+        harness.step();
+        harness.get_by_label("Not saved");
+        type_into(&mut harness, "hash-input", "abc");
+        type_into(&mut harness, "hash-key", "secret\n");
+        wait_for(&mut harness, "The key starts or ends with a space");
+    }
+
+    #[test]
+    fn a_cleared_key_cannot_be_brought_back() {
+        let mut harness = harness();
+        open_tool(&mut harness, "hmac");
+        harness.get_by_label("HMAC").click();
+        harness.step();
+        harness.get_by_label("Show").click();
+        harness.step();
+        for (id, text) in [("hash-key", "hunter2"), ("hash-input", "my message")] {
+            type_into(&mut harness, id, text);
+            // The editor records an undo step once the text has settled.
+            harness.run_steps(20);
+            assert!(shows(&harness, text));
+        }
+        harness.get_by_label("Clear").click();
+        harness.run_steps(2);
+        for (id, text) in [("hash-key", "hunter2"), ("hash-input", "my message")] {
+            assert!(!shows(&harness, text));
+            undo(&mut harness, id);
+            assert!(!shows(&harness, text), "undo brought {text} back");
+        }
+    }
+
     #[test]
     fn a_large_paste_goes_to_the_viewer_with_every_character() {
         let mut harness = harness();
@@ -506,6 +628,25 @@ mod tests {
         base64.step();
         wait_for(&mut base64, "Save as file");
         shot(&mut base64, "base64-binary");
+
+        let mut url = harness();
+        open_tool(&mut url, "url encoder");
+        type_into(&mut url, "url-input", "名前 = a&b/c?d");
+        wait_for(&mut url, "%E5%90%8D%E5%89%8D%20%3D%20a%26b%2Fc%3Fd");
+        shot(&mut url, "url");
+
+        let mut hash = harness();
+        open_tool(&mut hash, "sha256");
+        type_into(&mut hash, "hash-input", "abc\n");
+        type_into(&mut hash, "hash-expected", SHA256_ABC);
+        wait_for(&mut hash, "No match");
+        shot(&mut hash, "hash");
+        hash.get_by_label("HMAC").click();
+        hash.step();
+        type_into(&mut hash, "hash-key", "secret ");
+        wait_for(&mut hash, "starts or ends with a space");
+        wait_for(&mut hash, "SHA-512");
+        shot(&mut hash, "hmac");
 
         let mut narrow = harness_sized(460.0, 700.0);
         type_into(&mut narrow, "json-input", "[1,2,3]");

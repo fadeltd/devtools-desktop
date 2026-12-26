@@ -3,7 +3,9 @@
 use eframe::egui::{Context, Ui};
 
 use crate::files::OpenedFile;
-use crate::tools::{base64::Base64Tool, diff::DiffTool, json::JsonTool, url::UrlTool};
+use crate::tools::{
+    base64::Base64Tool, diff::DiffTool, hash::HashTool, json::JsonTool, url::UrlTool,
+};
 
 pub trait Tool {
     fn ui(&mut self, ui: &mut Ui);
@@ -43,5 +45,11 @@ pub const TOOLS: &[ToolDef] = &[
         blurb: "Percent-encode and decode text, URLs and form data",
         keywords: &["percent", "escape", "uri", "urlencode", "decode", "query string", "form"],
         create: || Box::new(UrlTool::default()),
+    },
+    ToolDef {
+        title: "Hash / HMAC",
+        blurb: "Hash text and files, sign with a key and check a hash",
+        keywords: &["md5", "sha1", "sha256", "sha384", "sha512", "checksum", "digest", "signature"],
+        create: || Box::new(HashTool::default()),
     },
 ];
