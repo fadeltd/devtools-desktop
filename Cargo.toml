@@ -1,0 +1,23 @@
+[workspace]
+resolver = "3"
+members = ["crates/devtools-core", "crates/devtools-app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+repository = "https://github.com/fadeltd/devtools-desktop"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# Debug builds of the UI are unusably slow on large text without this.
+[profile.dev.package."*"]
+opt-level = 2
