@@ -57,7 +57,11 @@ pub fn format(input: &str, options: &Options) -> Result<Formatted, ToolError> {
     format_within(input, options, MAX_OUTPUT)
 }
 
-fn format_within(input: &str, options: &Options, max: usize) -> Result<Formatted, ToolError> {
+pub(crate) fn format_within(
+    input: &str,
+    options: &Options,
+    max: usize,
+) -> Result<Formatted, ToolError> {
     let input = input.strip_prefix('\u{feff}').unwrap_or(input);
     if input.trim_ascii().is_empty() {
         return Err(ToolError::new(ErrorKind::Empty, "Nothing to format"));
@@ -74,6 +78,38 @@ fn format_within(input: &str, options: &Options, max: usize) -> Result<Formatted
     }
     let (lossy, lossy_total) = find_lossy(input);
     Ok(Formatted { text: writer.out, lossy, lossy_total })
+}
+
+/// The members of an object that is already known to be valid JSON, in order and
+/// with duplicates. Each value is the text as written. `None` for anything else.
+pub(crate) fn members(json: &str) -> Option<Vec<(Cow<'_, str>, &str)>> {
+    let mut lexer = Lexer::new(json);
+    if lexer.next()? != Token::Open('{') {
+        return None;
+    }
+    let mut members = Vec::new();
+    // The key is missing only in an empty object.
+    while let Some(Token::Scalar(key)) = lexer.next() {
+        lexer.next(); // The colon.
+        let mut depth = 0;
+        let mut start = None;
+        loop {
+            let token = lexer.next()?;
+            let length = if let Token::Scalar(value) = token { value.len() } else { 1 };
+            start.get_or_insert(lexer.offset - length);
+            match token {
+                Token::Open(_) => depth += 1,
+                Token::Close(_) => depth -= 1,
+                _ => {}
+            }
+            if depth == 0 {
+                break;
+            }
+        }
+        members.push((decode_key(key), &json[start?..lexer.offset]));
+        lexer.next(); // A comma, or the end.
+    }
+    Some(members)
 }
 
 /// Turn a `serde_json` error into one that says what to do.
@@ -468,6 +504,21 @@ mod tests {
         assert_eq!(text("[1]", &four), "[\n    1\n]");
         let tab = Options { style: Style::Tab, sort_keys: false };
         assert_eq!(text("[1]", &tab), "[\n\t1\n]");
+    }
+
+    #[test]
+    fn lists_the_members_of_an_object() {
+        let json = r#"{ "a" : [1, {"b": 2}], "a": "x}", "\u0063": -1.50 , "d":{}}"#;
+        let found = members(json).unwrap();
+        let found: Vec<_> = found.iter().map(|(key, value)| (&**key, *value)).collect();
+        assert_eq!(
+            found,
+            [("a", r#"[1, {"b": 2}]"#), ("a", r#""x}""#), ("c", "-1.50"), ("d", "{}")]
+        );
+        assert_eq!(members(" {} "), Some(vec![]));
+        for other in ["[1]", "1", "null", r#""{}""#] {
+            assert_eq!(members(other), None);
+        }
     }
 
     #[test]

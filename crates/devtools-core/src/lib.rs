@@ -9,6 +9,7 @@ pub mod diff;
 mod error;
 pub mod hash;
 pub mod json;
+pub mod jwt;
 mod position;
 pub mod url;
 
