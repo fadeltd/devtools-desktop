@@ -10,7 +10,9 @@ mod error;
 pub mod hash;
 pub mod json;
 pub mod jwt;
+pub mod list;
 mod position;
+mod text;
 pub mod url;
 
 pub use error::{ErrorKind, ToolError};

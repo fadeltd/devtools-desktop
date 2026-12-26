@@ -22,7 +22,7 @@ The ICU data makes the app larger. I will measure by how much and report it.
 
 ## Tools
 
-**YAML / TOML / JSON** (`convert.rs`)
+**YAML / TOML / JSON** (`convert/`)
 - From: Auto, YAML, JSON or TOML. To: YAML, JSON or TOML. Indent: 2 or 4 spaces, plus tabs and minified for JSON. Swap moves the result to the input.
 - Auto-detection tries JSON, then TOML, then YAML. For broken input it shows the errors of the format the text looks like.
 - A stream with several YAML documents becomes a JSON array, or you pick one document. TOML needs a pick.
