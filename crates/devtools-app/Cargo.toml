@@ -1,6 +1,6 @@
 [package]
 name = "devtools-app"
-description = "Offline developer toolbox: JSON, diff and Base64"
+description = "Offline developer toolbox: JSON, diff, Base64, JWT, URL and hashes"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

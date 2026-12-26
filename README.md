@@ -9,6 +9,11 @@ An offline developer toolbox for macOS, Windows and Linux, written in Rust. It i
 - **JSON Formatter:** pretty-print, minify, sort keys and validate, with the line and column of any error. Only whitespace changes, so `1e5`, `1.0` and 20-digit integers come out exactly as they went in. It tells you which integers JavaScript would get wrong.
 - **Diff Checker:** a line diff with changed words highlighted. Differences in line endings are reported once instead of marking every line.
 - **Base64:** standard and URL-safe, for text and for any file. Bytes that are not text are offered as a file, never shown with replacement characters.
+- **JWT Decoder:** the header, the payload and the registered claims with readable dates, and whether the token has expired. It accepts a whole `Authorization` header, and warns about unsigned tokens and times in milliseconds. It does not verify signatures.
+- **URL Encoder:** percent-encode and decode a component, a full URL or form data, exactly as `encodeURIComponent`, `encodeURI` and `URLSearchParams` do. It shows where a bad escape is, and warns about text that is encoded twice.
+- **Hash / HMAC:** MD5, SHA-1, SHA-256, SHA-384 and SHA-512 of text or of any file, with or without a key. Paste a hash you expect, and it says which one matches. It points out the line break at the end that `echo` adds.
+
+Tools that handle secrets, JWT Decoder and HMAC, are marked **Not saved** and have no Save button. **Clear** also removes the undo history, so nothing can bring the secret back.
 
 Press `Cmd+K` or `Ctrl+K` to jump between tools. Drop a file on the window to open it, or use **Open…** (dropping files does not work under Wayland on Linux). Files can be up to 100 MB (10 MB per side in Diff); text over 256 KB opens read-only.
 
