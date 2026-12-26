@@ -168,6 +168,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
+    use devtools_core::hash;
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT, Queryable};
 
@@ -494,6 +495,96 @@ mod tests {
         }
     }
 
+    /// A token with some payload. Its signature is the three bytes `sig`.
+    fn jwt(payload: &str) -> String {
+        let part = |text: &str| {
+            let encoded = hash::format(text.as_bytes(), hash::Format::Base64Url);
+            encoded.trim_end_matches('=').to_owned()
+        };
+        format!("{}.{}.{}", part(r#"{"alg":"HS256","typ":"JWT"}"#), part(payload), part("sig"))
+    }
+
+    #[test]
+    fn decodes_a_token_without_offering_to_save_it() {
+        let mut harness = harness();
+        open_tool(&mut harness, "jwt");
+        harness.get_by_label("Not saved");
+        let token = jwt(r#"{"sub":"user-42","iat":1700000000,"exp":1700003600,"n":1e5}"#);
+        type_into(&mut harness, "jwt-input", &format!("Authorization: Bearer {token}"));
+        wait_for(&mut harness, "{\n  \"alg\": \"HS256\",\n  \"typ\": \"JWT\"\n}");
+        let payload = "{\n  \"sub\": \"user-42\",\n  \"iat\": 1700000000,\n  \"exp\": 1700003600,\n  \"n\": 1e5\n}";
+        assert!(shows(&harness, payload));
+        harness.get_by_label("Expired");
+        harness.get_by_label("Signature not verified");
+        assert!(shows(&harness, "2023-11-14 23:13:20 UTC"));
+        assert!(shows(&harness, "user-42"));
+        assert!(!shows(&harness, "Save"));
+    }
+
+    #[test]
+    fn a_broken_payload_does_not_hide_the_header() {
+        let mut harness = harness();
+        open_tool(&mut harness, "jwt");
+        harness.get_by_label("Not saved");
+        type_into(&mut harness, "jwt-input", "eyJhbGciOiJIUzI1NiJ9.e30!.c2ln");
+        wait_for(&mut harness, "{\n  \"alg\": \"HS256\"\n}");
+        assert!(shows(&harness, "Line 1, column 25"));
+        assert!(!shows(&harness, "Expired"));
+    }
+
+    #[test]
+    fn an_encrypted_token_shows_the_size_of_its_parts() {
+        let mut harness = harness();
+        open_tool(&mut harness, "jwt");
+        harness.get_by_label("Not saved");
+        // {"alg":"dir","enc":"A256GCM"}
+        let header = "eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0";
+        type_into(
+            &mut harness,
+            "jwt-input",
+            &format!("{header}..AAAAAAAAAAAAAAAA.AAAA.AAAAAAAAAAAAAAAAAAAAAA"),
+        );
+        wait_for(&mut harness, "This token is encrypted");
+        assert!(shows(&harness, "Initialization vector"));
+        assert!(shows(&harness, "12 bytes"));
+        assert!(shows(&harness, "16 bytes"));
+    }
+
+    #[test]
+    fn a_token_expires_while_it_is_on_screen() {
+        let mut harness = harness();
+        open_tool(&mut harness, "jwt");
+        harness.get_by_label("Not saved");
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+        type_into(&mut harness, "jwt-input", &jwt(&format!(r#"{{"exp":{}}}"#, now + 3)));
+        wait_for(&mut harness, "Not expired");
+        harness.run_steps(3);
+        assert!(!shows(&harness, "Working…"));
+        // Without another key press or mouse move.
+        while harness.query_by_label("Expired").is_none() {
+            assert!(std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() < now + 10, "never expired");
+            std::thread::sleep(Duration::from_millis(50));
+            harness.step();
+        }
+    }
+
+    #[test]
+    fn a_cleared_token_cannot_be_brought_back() {
+        let mut harness = harness();
+        open_tool(&mut harness, "jwt");
+        harness.get_by_label("Not saved");
+        let token = jwt(r#"{"sub":"user-42"}"#);
+        type_into(&mut harness, "jwt-input", &token);
+        wait_for(&mut harness, "user-42");
+        // The editor records an undo step once the text has settled.
+        harness.run_steps(20);
+        harness.get_by_label("Clear").click();
+        harness.run_steps(2);
+        undo(&mut harness, "jwt-input");
+        assert!(!shows(&harness, &token), "undo brought the token back");
+        assert!(!shows(&harness, "user-42"));
+    }
+
     #[test]
     fn a_large_paste_goes_to_the_viewer_with_every_character() {
         let mut harness = harness();
@@ -647,6 +738,22 @@ mod tests {
         wait_for(&mut hash, "starts or ends with a space");
         wait_for(&mut hash, "SHA-512");
         shot(&mut hash, "hmac");
+
+        let mut token = harness();
+        open_tool(&mut token, "jwt");
+        let payload = r#"{"iss":"https://auth.example.com","sub":"user-42","aud":["api","web"],"iat":1700000000,"exp":1700003600,"name":"山田 😀","roles":["admin","editor"]}"#;
+        type_into(&mut token, "jwt-input", &jwt(payload));
+        wait_for(&mut token, "Signature not verified");
+        shot(&mut token, "jwt");
+        token.get_by_label("Clear").click();
+        token.run_steps(2);
+        type_into(
+            &mut token,
+            "jwt-input",
+            "eyJhbGciOiJub25lIn0.eyJzdWIiOiJhIiwibmJmIjo5OTk5OTk5OTk5fQ.c2ln!",
+        );
+        wait_for(&mut token, "Signature not verified");
+        shot(&mut token, "jwt-problems");
 
         let mut narrow = harness_sized(460.0, 700.0);
         type_into(&mut narrow, "json-input", "[1,2,3]");

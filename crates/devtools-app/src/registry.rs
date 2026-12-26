@@ -4,7 +4,7 @@ use eframe::egui::{Context, Ui};
 
 use crate::files::OpenedFile;
 use crate::tools::{
-    base64::Base64Tool, diff::DiffTool, hash::HashTool, json::JsonTool, url::UrlTool,
+    base64::Base64Tool, diff::DiffTool, hash::HashTool, json::JsonTool, jwt::JwtTool, url::UrlTool,
 };
 
 pub trait Tool {
@@ -39,6 +39,12 @@ pub const TOOLS: &[ToolDef] = &[
         blurb: "Encode and decode text and files",
         keywords: &["b64", "base64url", "encode", "decode", "url safe", "binary"],
         create: || Box::new(Base64Tool::default()),
+    },
+    ToolDef {
+        title: "JWT Decoder",
+        blurb: "Read a token's header, payload and claims",
+        keywords: &["token", "bearer", "jws", "jwe", "claims", "expiry", "auth", "oauth"],
+        create: || Box::new(JwtTool::default()),
     },
     ToolDef {
         title: "URL Encoder",
