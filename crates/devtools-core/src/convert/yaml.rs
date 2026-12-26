@@ -355,7 +355,7 @@ impl<'a> Reader<'a> {
         }
         if self.aliases > 0 {
             notes.push(format!(
-                "{} written out in full, as copies of what they refer to.",
+                "{} written out in full, because only YAML has them.",
                 count(self.aliases, "alias is", "aliases are")
             ));
         }

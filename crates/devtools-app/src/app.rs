@@ -169,6 +169,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use devtools_core::hash;
+    use egui::accesskit::Role;
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT, Queryable};
 
@@ -697,6 +698,156 @@ mod tests {
         assert!(!shows(&harness, "The pasted key had line breaks"));
     }
 
+    fn choose(harness: &mut Harness<'static, Option<App>>, dropdown: &str, option: &str) {
+        harness.get_by_role_and_label(Role::ComboBox, dropdown).click();
+        harness.run_steps(2);
+        harness.get_by_role_and_label(Role::Button, option).click();
+        harness.run_steps(2);
+    }
+
+    fn click(harness: &mut Harness<'static, Option<App>>, label: &str) {
+        harness.get_by_label(label).click();
+        harness.run_steps(2);
+    }
+
+    #[test]
+    fn sorts_a_list_as_it_is_typed() {
+        let mut harness = harness();
+        open_tool(&mut harness, "dedupe");
+        type_into(&mut harness, "list-input", "item10\nitem9\nItem9\n\nitem1\n");
+        wait_for(&mut harness, "\nitem1\nitem9\nItem9\nitem10\n");
+        assert!(shows(&harness, "5 → 5 lines"));
+        choose(&mut harness, "Duplicates", "Remove");
+        choose(&mut harness, "Blank lines", "Remove");
+        wait_for(&mut harness, "item1\nitem9\nitem10\n");
+        assert!(shows(&harness, "5 → 3 lines"));
+        click(&mut harness, "Keep the last one");
+        click(&mut harness, "Descending");
+        wait_for(&mut harness, "item10\nItem9\nitem1\n");
+        choose(&mut harness, "Sort", "Off");
+        wait_for(&mut harness, "item10\nItem9\n\nitem1\n");
+        click(&mut harness, "Clear");
+        wait_for(&mut harness, "The list appears here");
+    }
+
+    #[test]
+    fn a_dropped_list_loses_its_carriage_returns_unless_told_otherwise() {
+        let mut harness = harness();
+        open_tool(&mut harness, "dedupe");
+        drop_files(&mut harness, &[("list.txt", b"b \r\na\r\n")]);
+        wait_for(&mut harness, "a\nb \n");
+        click(&mut harness, "Trim end");
+        wait_for(&mut harness, "a\nb\n");
+        click(&mut harness, "Strip \\r");
+        wait_for(&mut harness, "a\r\nb\r\n");
+        drop_files(&mut harness, &[("mixed.txt", b"b\r\na\n")]);
+        wait_for(&mut harness, "ended in different ways");
+    }
+
+    #[test]
+    fn counts_text_and_ranks_its_words() {
+        let mut harness = harness();
+        open_tool(&mut harness, "word count");
+        type_into(&mut harness, "stats-input", "The cat and the dog. The end!");
+        wait_for(&mut harness, "42.9%");
+        assert!(shows(&harness, "Most frequent words"));
+        click(&mut harness, "Ignore common words");
+        wait_for(&mut harness, "33.3%");
+        click(&mut harness, "Two-word phrases");
+        wait_for(&mut harness, "cat dog");
+        choose(&mut harness, "Word length", "5 or more characters");
+        wait_for(&mut harness, "No words match these options");
+        harness.get_by_label("Copy stats").click();
+        harness.step();
+        let copied = harness.output().platform_output.commands.iter().find_map(|c| match c {
+            egui::OutputCommand::CopyText(text) => Some(text.clone()),
+            _ => None,
+        });
+        let copied = copied.expect("nothing was copied");
+        assert!(copied.starts_with("Characters: 29\n"), "{copied}");
+        assert!(copied.contains("\nWords: 7\n"), "{copied}");
+        click(&mut harness, "Clear");
+        wait_for(&mut harness, "Counts and frequent words appear here");
+    }
+
+    #[test]
+    fn a_word_of_a_megabyte_is_clipped() {
+        let mut harness = harness();
+        open_tool(&mut harness, "word count");
+        type_into(&mut harness, "stats-input", &"x".repeat(1_000_000));
+        wait_for(&mut harness, "1,000,000");
+        // As the longest word, and as the most frequent one.
+        let clipped = format!("{}…", "x".repeat(60));
+        assert_eq!(harness.query_all_by_label(&clipped).count(), 2);
+    }
+
+    #[test]
+    fn converts_as_it_is_typed_and_back() {
+        let mut harness = harness();
+        open_tool(&mut harness, "yaml");
+        type_into(&mut harness, "convert-input", "a: no # why\nb: [1.0]\n");
+        wait_for(&mut harness, "{\n  \"a\": \"no\",\n  \"b\": [\n    1.0\n  ]\n}");
+        assert!(shows(&harness, "Detected YAML"));
+        assert!(shows(&harness, "Kept as text: no (line 1)"));
+        assert!(shows(&harness, "Comments are not carried over"));
+        click(&mut harness, "Swap");
+        wait_for(&mut harness, "a: \"no\"\nb:\n  - 1.0\n");
+        assert!(shows(&harness, "{\n  \"a\": \"no\",\n  \"b\": [\n    1.0\n  ]\n}"));
+        click(&mut harness, "Clear");
+        wait_for(&mut harness, "The converted text appears here");
+    }
+
+    #[test]
+    fn the_same_format_is_explained() {
+        let mut harness = harness();
+        open_tool(&mut harness, "yaml");
+        type_into(&mut harness, "convert-input", "{\"a\": null}");
+        wait_for(&mut harness, "This is already JSON");
+        harness.get_all_by_label("TOML").last().unwrap().click();
+        harness.step();
+        wait_for(&mut harness, ".a is null, and TOML has no null");
+        assert!(shows(&harness, "Line 1, column 2"));
+        // There is no result to carry over, so the input stays.
+        click(&mut harness, "Swap");
+        assert!(shows(&harness, "{\"a\": null}"));
+    }
+
+    #[test]
+    fn one_document_of_a_stream_can_be_picked() {
+        let mut harness = harness();
+        open_tool(&mut harness, "yaml");
+        type_into(&mut harness, "convert-input", "a: 1\n---\nb: 2\n");
+        wait_for(&mut harness, "2 YAML documents are written as one JSON array");
+        harness.get_all_by_label("TOML").last().unwrap().click();
+        harness.step();
+        wait_for(&mut harness, "Pick the document to convert");
+        choose(&mut harness, "Document", "2 of 2");
+        wait_for(&mut harness, "b = 2\n");
+        // New text starts over.
+        drop_files(&mut harness, &[("a.yaml", b"a: 1\r\nb: |\r\n  x\r\n  y\r\n")]);
+        wait_for(&mut harness, "a = 1\nb = \"x\\ny\\n\"\n");
+        assert!(harness.query_by_role_and_label(Role::ComboBox, "Document").is_none());
+    }
+
+    #[test]
+    fn every_control_fits_in_a_narrow_window() {
+        for (tool, labels) in [
+            ("yaml", &["Swap", "Minify"][..]),
+            ("dedupe", &["Sort", "Blank lines", "Duplicates", "Strip \\r"]),
+            ("word count", &["Three-word phrases", "Word length"]),
+            ("url encoder", &["Form"]),
+        ] {
+            let mut harness = harness_sized(460.0, 700.0);
+            open_tool(&mut harness, tool);
+            for label in labels {
+                for control in harness.query_all_by_label(label) {
+                    let right = control.rect().right();
+                    assert!(right <= 460.0, "{label} in {tool} ends at {right}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_large_paste_goes_to_the_viewer_with_every_character() {
         let mut harness = harness();
@@ -866,6 +1017,56 @@ mod tests {
         );
         wait_for(&mut token, "Signature not verified");
         shot(&mut token, "jwt-problems");
+
+        let mut convert = harness();
+        open_tool(&mut convert, "yaml");
+        shot(&mut convert, "convert-empty");
+        type_into(
+            &mut convert,
+            "convert-input",
+            "# deploy\nbase: &base\n  image: app\n  mode: 0755\nweb:\n  <<: *base\n  debug: no\n---\nid: 12345678901234567890\n名前: 山田 😀\n",
+        );
+        wait_for(&mut convert, "2 YAML documents");
+        shot(&mut convert, "convert");
+        convert.get_by_role_and_label(Role::ComboBox, "Document").click();
+        shot(&mut convert, "convert-documents");
+        convert.key_press(Key::Escape);
+        convert.run_steps(2);
+        click(&mut convert, "Clear");
+        type_into(&mut convert, "convert-input", "a: !Ref x\nb: !Sub y\nc: *z\n");
+        wait_for(&mut convert, "The alias");
+        shot(&mut convert, "convert-errors");
+
+        let mut list = harness();
+        open_tool(&mut list, "dedupe");
+        type_into(&mut list, "list-input", "item10\nitem9\n\nItem9\né\ne\u{301}\n");
+        wait_for(&mut list, "encoded differently");
+        shot(&mut list, "list");
+
+        let mut stats = harness_sized(1180.0, 1080.0);
+        open_tool(&mut stats, "word count");
+        type_into(
+            &mut stats,
+            "stats-input",
+            "The quick brown fox jumps over the lazy dog. 素早い茶色の狐 👩‍👩‍👧.\n\nThe end, at 9 p.m.\n",
+        );
+        wait_for(&mut stats, "Most frequent words");
+        shot(&mut stats, "stats");
+
+        for (tool, id, name) in [
+            ("yaml", "convert-input", "convert-narrow"),
+            ("dedupe", "list-input", "list-narrow"),
+            ("word count", "stats-input", "stats-narrow"),
+        ] {
+            let mut narrow = harness_sized(460.0, 700.0);
+            open_tool(&mut narrow, tool);
+            type_into(&mut narrow, id, "b: no\na: 1\n");
+            while narrow.query_by_label("Working…").is_some() {
+                narrow.step();
+            }
+            narrow.run_steps(2);
+            shot(&mut narrow, name);
+        }
 
         let mut narrow = harness_sized(460.0, 700.0);
         type_into(&mut narrow, "json-input", "[1,2,3]");

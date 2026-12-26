@@ -1,10 +1,11 @@
 //! Buttons, headers and the two-pane layout shared by every tool.
 
 use eframe::egui::{
-    self, Align, Button, Color32, Frame, Layout, Margin, Panel, Rect, RichText, Stroke, Ui,
-    UiBuilder, Vec2,
+    self, Align, Button, Color32, ComboBox, Frame, Layout, Margin, Panel, Rect, RichText, Stroke,
+    TextStyle, Ui, UiBuilder, Vec2,
 };
 
+use super::text_pane::TextPane;
 use crate::{files, notice, theme};
 
 /// Below this width, two panes sit on top of each other.
@@ -40,6 +41,42 @@ pub fn header(ui: &mut Ui, title: &str, note: &str, actions: impl FnOnce(&mut Ui
     );
 }
 
+/// The title bar of an input. Returns the text that should replace it.
+pub fn input_header(ui: &mut Ui, title: &str, note: &str, input: &TextPane) -> Option<String> {
+    let ctx = ui.ctx().clone();
+    let note = if input.is_read_only() { "Large text, read-only" } else { note };
+    let mut replacement = None;
+    header(ui, title, note, |ui| {
+        if action(ui, "Clear", !input.is_empty()) {
+            replacement = Some(String::new());
+        }
+        if action(ui, "Open…", true)
+            && let Some(file) = open(&ctx)
+        {
+            replacement = files::to_text(file).map_err(|error| notice::error(&ctx, error)).ok();
+        }
+        if action(ui, "Paste", true) {
+            replacement = paste(&ctx);
+        }
+    });
+    replacement
+}
+
+/// The title bar of a result, which can be copied and saved once it is there.
+pub fn output_header(ui: &mut Ui, note: &str, output: Option<&TextPane>, file_name: &str) {
+    header(ui, "Output", note, |ui| {
+        let save_clicked = action(ui, "Save…", output.is_some());
+        let copy_clicked = action(ui, "Copy", output.is_some());
+        let Some(output) = output else { return };
+        if save_clicked {
+            save(ui.ctx(), file_name, output.text().as_bytes());
+        }
+        if copy_clicked {
+            copy(ui.ctx(), output.text());
+        }
+    });
+}
+
 /// Marks a tool that handles secrets. Those tools have no Save button.
 pub fn not_saved(ui: &mut Ui) {
     Frame::new()
@@ -60,9 +97,41 @@ pub fn action(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     ui.add_enabled(enabled, button).clicked()
 }
 
+/// Start a new row if a group of widgets does not fit in this one. A toolbar
+/// wraps single widgets by itself, but a group would run off the edge.
+fn wrap_before(ui: &mut Ui, width: f32) {
+    let at_start = ui.cursor().left() <= ui.max_rect().left();
+    if ui.layout().main_wrap() && !at_start && width > ui.available_size_before_wrap().x {
+        ui.end_row();
+    }
+}
+
+fn text_width(ui: &Ui, text: &str) -> f32 {
+    let font = TextStyle::Button.resolve(ui.style());
+    ui.painter().layout_no_wrap(text.to_owned(), font, theme::FG).size().x
+}
+
+fn segments_width<T>(ui: &Ui, options: &[(T, &str)]) -> f32 {
+    let padding = 2.0 * ui.spacing().button_padding.x;
+    options.iter().map(|(_, label)| text_width(ui, label) + padding).sum()
+}
+
+/// One choice out of a few, with a name before it that stays in the same row.
+pub fn labelled_segments<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut T,
+    options: &[(T, &str)],
+) -> bool {
+    wrap_before(ui, text_width(ui, label) + 12.0 + segments_width(ui, options));
+    ui.label(RichText::new(label).color(theme::MUTED));
+    segmented(ui, value, options)
+}
+
 /// One choice out of a few. Returns whether it changed.
 pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, &str)]) -> bool {
     let before = *value;
+    wrap_before(ui, segments_width(ui, options));
     Frame::new().stroke(theme::HAIRLINE).corner_radius(theme::CONTROL_RADIUS).show(ui, |ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.horizontal(|ui| {
@@ -81,6 +150,31 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
                 }
             }
         });
+    });
+    *value != before
+}
+
+/// One choice out of more than fit in a row. Returns whether it changed.
+pub fn dropdown<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut T,
+    options: &[(T, &str)],
+) -> bool {
+    let before = *value;
+    let selected = options.iter().find(|(option, _)| option == value).map_or("", |(_, name)| name);
+    wrap_before(ui, text_width(ui, label) + 12.0 + ui.spacing().combo_width);
+    ui.horizontal(|ui| {
+        let name = ui.label(RichText::new(label).color(theme::MUTED));
+        ComboBox::from_id_salt(label)
+            .selected_text(selected)
+            .show_ui(ui, |ui| {
+                for (option, name) in options {
+                    ui.selectable_value(value, *option, *name);
+                }
+            })
+            .response
+            .labelled_by(name.id);
     });
     *value != before
 }
@@ -118,6 +212,21 @@ pub fn strip(ui: &mut Ui, color: Color32, text: &str) {
     Frame::new().fill(theme::SURFACE).inner_margin(Margin::symmetric(12, 6)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.label(RichText::new(text).color(color));
+    });
+}
+
+/// Strips below a result. Many of them scroll instead of covering it.
+pub fn strips(ui: &mut Ui, id: &str, strips: &[(Color32, &str)]) {
+    if strips.is_empty() {
+        return;
+    }
+    let most = ui.available_height() * 0.4;
+    Panel::bottom(egui::Id::unique(id)).frame(Frame::NONE).show(ui, |ui| {
+        egui::ScrollArea::vertical().max_height(most).min_scrolled_height(most).show(ui, |ui| {
+            for (color, text) in strips {
+                strip(ui, *color, text);
+            }
+        });
     });
 }
 

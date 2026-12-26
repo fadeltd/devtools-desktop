@@ -1,6 +1,9 @@
 pub mod base64;
+pub mod convert;
 pub mod diff;
 pub mod hash;
 pub mod json;
 pub mod jwt;
+pub mod list;
+pub mod text_stats;
 pub mod url;
