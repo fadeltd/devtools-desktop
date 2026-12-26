@@ -433,19 +433,31 @@ fn written_tag(tag: &Tag) -> String {
 }
 
 fn explain(text: &str, error: &ScanError) -> ToolError {
-    let mut result = invalid(sentence(&error.info()));
+    const INDENTATION: &str = "Check the indentation of this line and the ones above it.";
+    let message = match error.kind() {
+        Scan::ExpectedDocumentStart => "This does not belong to the value above it".into(),
+        Scan::ExpectedBlockSequenceEntry => "Expected another list item, after a dash".into(),
+        Scan::ExpectedBlockMappingKey => "Expected another key of this map".into(),
+        Scan::ExpectedFlowMappingSeparator => "Expected a comma or a closing }".into(),
+        Scan::ExpectedFlowSequenceSeparator => "Expected a comma or a closing ]".into(),
+        Scan::UnexpectedCharacter { character: character @ ('@' | '`' | '%') } => {
+            format!("Text that starts with {character} needs quotes")
+        }
+        _ => sentence(&error.info()),
+    };
+    let mut result = invalid(message);
     result.hint = match error.kind() {
         Scan::TabNotAllowed | Scan::TabInBlockIndentation | Scan::TabInIndentation => {
             Some("YAML indentation must use spaces, never tabs.")
         }
-        Scan::InvalidIndentation | Scan::ExpectedBlockMappingKey => {
-            Some("Check that this line is indented like the ones next to it.")
-        }
+        Scan::ExpectedDocumentStart
+        | Scan::ExpectedBlockSequenceEntry
+        | Scan::ExpectedBlockMappingKey
+        | Scan::InvalidIndentation
+        | Scan::SimpleKeyExpected
+        | Scan::InvalidSimpleKey => Some(INDENTATION),
         Scan::MappingValueNotAllowed => {
             Some("A value that contains a colon and a space needs quotes: key: \"a: b\".")
-        }
-        Scan::SimpleKeyExpected | Scan::InvalidSimpleKey => {
-            Some("Check the indentation of this line and the one above it.")
         }
         Scan::UnclosedQuotedScalar | Scan::UnclosedFlowCollection { .. } => {
             Some("A closing quote or bracket is missing.")

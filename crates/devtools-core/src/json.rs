@@ -136,7 +136,8 @@ pub(crate) fn diagnose(input: &str, error: &serde_json::Error) -> (ToolError, us
         _ if trailing_comma => {
             ("Trailing comma", Some("JSON does not allow a comma after the last item."))
         }
-        "expected value" => (
+        // `ident` is for words that start like true, false or null.
+        "expected value" | "expected ident" => (
             "Expected a value",
             Some("Text needs double quotes, and only true, false and null may go without."),
         ),

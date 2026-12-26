@@ -15,7 +15,7 @@ New dependencies in `devtools-core` (none does networking; the licences are alre
 | Crate | For | Why this one |
 |---|---|---|
 | `granit-parser` | Reading YAML | Every node has a position; also reports `%YAML 1.1`, tags and unknown aliases |
-| `toml` (`parse`, `preserve_order`), `toml_writer` | Reading TOML, quoting its strings and keys | Integers keep their digits at any size. Both are already in `Cargo.lock` |
+| `toml` (`parse`, `preserve_order`) | Reading TOML | Integers keep their digits at any size |
 | `icu_collator`, `icu_segmenter`, `icu_normalizer`, `icu_properties` | Sorting, words and sentences, NFC, letter classes | Same Unicode rules as `Intl` in browsers, including word lists for Chinese, Japanese and Thai |
 
 The ICU data makes the app larger. I will measure by how much and report it.
@@ -47,7 +47,16 @@ The ICU data makes the app larger. I will measure by how much and report it.
 - Numbers keep the digits they were written with: JSON `1.0` stays `1.0` in YAML and TOML, where the web writes `1`. Exponents may be respelled for YAML 1.1 readers, with the same value.
 - A duplicate key in JSON gives a warning. The web keeps the last one silently.
 - An alias bomb is stopped by the size it would expand to, not by the number of aliases, so a normal file with over 100 references still converts.
-- Sorting uses the standard Unicode order, not the order of the user's language.
+- Sorting uses the standard Unicode order, not the order of the user's language. Code point order compares code points, where the web compares UTF-16 units, so emoji sort last.
+- Keys that look like numbers keep their place. JavaScript moves them to the front.
+- Dates keep the precision they were written with. The web adds `.000`.
+- A list or a map as a YAML key is an error. The web turns it into text.
+- Half of a `\u` escape pair in JSON is an error, because it is not a character.
+- JSON with comments is recognised without choosing JSON first. The web reads some of it as YAML.
+- YAML output puts text with tabs, or with line breaks at either end, in double quotes. The value is the same.
+- A list with no lines left is empty. The web keeps the final line break.
+- `a\r\nb` is one paragraph. The web counts two, which is a bug there.
+- Chinese, Japanese and Thai word breaks depend on the version of the Unicode data, so a few differ.
 
 **Out of scope:** YAML to YAML formatting, the other 11 list operations, chained steps and shareable links.
 

@@ -459,6 +459,20 @@ fn errors_have_positions() {
 }
 
 #[test]
+fn yaml_errors_are_in_plain_words() {
+    for (input, message, position) in [
+        ("  a: 1\n b: 2\n", "This does not belong to the value above it", (2, 2)),
+        ("- a\nb: 1\n", "Expected another list item, after a dash", (2, 1)),
+        ("{\"a\": 1 \"b\": 2}", "Expected a comma or a closing }", (1, 12)),
+        ("a: @b\n", "Text that starts with @ needs quotes", (1, 4)),
+        ("a: [1\n", "Unclosed bracket '['", (1, 4)),
+    ] {
+        let error = error(input, Yaml, Json);
+        assert_eq!((error.message.as_str(), at(&error)), (message, position), "{input:?}");
+    }
+}
+
+#[test]
 fn an_unknown_alias_is_an_error_for_every_target() {
     for to in FORMATS {
         let error = error("a: 1\nb: *missing\n", Yaml, to);

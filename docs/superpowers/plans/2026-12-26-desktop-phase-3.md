@@ -6,7 +6,7 @@
 
 **Architecture:** Three pure engines in `devtools-core`, each with one UI file and one registry entry in `devtools-app`. Engines run through `Job`. The converter reads every format into one value tree that keeps digits and byte offsets, then writes the target from it.
 
-**Tech Stack:** Rust 1.101 (minimum 1.95), eframe/egui 0.38.1, `granit-parser` 3, `toml` 1.2, `toml_writer` 1.2, ICU4X 2.4 (`icu_collator`, `icu_segmenter`, `icu_normalizer`, `icu_properties`).
+**Tech Stack:** Rust 1.101 (minimum 1.95), eframe/egui 0.38.1, `granit-parser` 3, `toml` 1.2, ICU4X 2.4 (`icu_collator`, `icu_segmenter`, `icu_normalizer`, `icu_properties`).
 
 **Spec:** `docs/superpowers/specs/2026-12-26-desktop-phase-3-design.md`
 
