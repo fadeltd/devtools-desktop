@@ -58,6 +58,7 @@ The ICU data makes the app larger. I will measure by how much and report it.
 - `a\r\nb` is one paragraph. The web counts two, which is a bug there.
 - Text that looks like JSON but is only valid as YAML, such as `{"a":1 "b":2}`, is converted with a warning. The web says nothing.
 - A number such as `08901` gets a note that its zero is lost. The web has that note only for octal digits.
+- A file with nothing but comments is empty when the format is detected. The web reads it as TOML and writes `{}`.
 - Comments after a value in TOML are noted as dropped, too. The web only sees whole lines.
 - "Keep the last one" also applies to "Only repeated lines" and "Count", and a counted blank line is still blank to "Blank lines". On the web both are ignored.
 - Chinese, Japanese and Thai word breaks depend on the version of the Unicode data, so a few differ.
