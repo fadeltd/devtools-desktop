@@ -65,6 +65,24 @@ gh secret set APPLE_NOTARY_KEY_ID
 gh secret set APPLE_NOTARY_ISSUER
 ```
 
+### Mac App Store
+
+To build a signed installer package (`dist/DevTools-mas.pkg`) for App Store Connect, you need the **Apple Distribution** and **3rd Party Mac Developer Installer** certificates in your keychain, `cargo-about`, and a Mac App Store provisioning profile for `dev.fadeltd.devtools`.
+
+```sh
+MAS_PROVISIONING_PROFILE=/path/to/DevTools_MAS.provisionprofile \
+MAS_BUILD_NUMBER=1 \
+scripts/package-mac-app-store.sh
+```
+
+Increment `MAS_BUILD_NUMBER` for every upload of the same version. Override the default keychain identities with `MAS_APP_IDENTITY` and `MAS_INSTALLER_IDENTITY` if needed.
+
+Because an App Store–signed bundle will not launch locally, pass `--dev-sandbox` to build `dist/DevTools.app` signed with **Apple Development** (or `DEV_SIGNING_IDENTITY=-` for ad-hoc) and the same App Sandbox entitlements for local testing:
+
+```sh
+scripts/package-mac-app-store.sh --dev-sandbox
+```
+
 ## License
 
 [MIT](LICENSE). The bundled fonts have their own licence; see [NOTICE](NOTICE).

@@ -1,3 +1,10 @@
 /target
 /dist
 .DS_Store
+*.p12
+*.p8
+*.cer
+*.certSigningRequest
+*.provisionprofile
+*.mobileprovision
+.env
