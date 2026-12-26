@@ -10,7 +10,9 @@ An offline developer toolbox for macOS, Windows and Linux, written in Rust. It i
 - **Diff Checker:** a line diff with changed words highlighted. Differences in line endings are reported once instead of marking every line.
 - **Base64:** standard and URL-safe, for text and for any file. Bytes that are not text are offered as a file, never shown with replacement characters.
 
-Press `Cmd+K` or `Ctrl+K` to jump between tools. Drop a file on the window to open it. Files can be up to 100 MB (10 MB per side in Diff); text over 256 KB is shown read-only.
+Press `Cmd+K` or `Ctrl+K` to jump between tools. Drop a file on the window to open it, or use **Open…** (dropping files does not work under Wayland on Linux). Files can be up to 100 MB (10 MB per side in Diff); text over 256 KB opens read-only.
+
+Pasting turns Windows line breaks (`\r\n`) into `\n`, as browsers do. Open the file instead when they matter, for example to compare line endings or to encode the exact bytes.
 
 ## Install
 

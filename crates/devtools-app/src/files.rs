@@ -33,6 +33,9 @@ pub fn to_text(file: OpenedFile) -> Result<String, String> {
         return Err(format!("{name} is UTF-16. Save it as UTF-8 and open it again."));
     }
     let mut text = String::from_utf8(bytes).map_err(|_| format!("{name} is not UTF-8 text"))?;
+    if text.contains('\0') {
+        return Err(format!("{name} is not plain text. It may be a binary file, or UTF-16."));
+    }
     if text.starts_with('\u{feff}') {
         text.drain(..'\u{feff}'.len_utf8());
     }
@@ -70,6 +73,9 @@ mod tests {
         assert!(utf16.contains("a.txt") && utf16.contains("UTF-16"), "{utf16}");
         let binary = text(b"\x89PNG\r\n\x1a\n").unwrap_err();
         assert!(binary.contains("a.txt") && binary.contains("not UTF-8 text"), "{binary}");
+        // Valid UTF-8, but nobody's text: UTF-16 without its mark, or binary.
+        let unmarked = text(b"{\0}\0").unwrap_err();
+        assert!(unmarked.contains("a.txt") && unmarked.contains("UTF-16"), "{unmarked}");
     }
 
     #[test]

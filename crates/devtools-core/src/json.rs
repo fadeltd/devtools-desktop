@@ -402,6 +402,16 @@ fn split_digits(s: &str) -> (&str, &str) {
     (s[..end].trim_start_matches('0'), &s[end..])
 }
 
+/// The shortest digits that identify the double, as JavaScript prints it. When
+/// those are the literal itself, the exact value shows what was lost.
+fn shown_by_javascript(double: f64, literal: &str, exact: String) -> String {
+    if double.is_infinite() {
+        return if double > 0.0 { "Infinity" } else { "-Infinity" }.into();
+    }
+    let shortest = double.to_string();
+    if shortest == literal { exact } else { shortest }
+}
+
 fn find_lossy(input: &str) -> (Vec<LossyNumber>, usize) {
     let mut lossy = Vec::new();
     let mut total = 0;
@@ -415,14 +425,13 @@ fn find_lossy(input: &str) -> (Vec<LossyNumber>, usize) {
             continue;
         }
         let Ok(double) = literal.parse::<f64>() else { continue };
-        // {:.0} prints the double's exact value, {} the shortest digits that
-        // identify it, which is what JavaScript shows.
-        if format!("{double:.0}") != literal {
+        let exact = format!("{double:.0}");
+        if exact != literal {
             total += 1;
             if lossy.len() < MAX_LOSSY {
                 lossy.push(LossyNumber {
                     literal: literal.to_owned(),
-                    as_double: double.to_string(),
+                    as_double: shown_by_javascript(double, literal, exact),
                     position: cursor.advance_to(lexer.offset - literal.len()),
                 });
             }
@@ -621,5 +630,20 @@ mod tests {
         let input = format!("[{}]", vec!["9007199254740993"; 250].join(","));
         let out = format(&input, &MIN).unwrap();
         assert_eq!((out.lossy.len(), out.lossy_total), (MAX_LOSSY, 250));
+    }
+
+    #[test]
+    fn a_lossy_number_is_never_said_to_be_read_as_itself() {
+        let read_as = |number: &str| text_lossy(number).as_double;
+        // Already rounded by JavaScript once, as IDs in API responses often are.
+        assert_eq!(read_as("12345678901234567000"), "12345678901234567168");
+        assert_eq!(read_as("-12345678901234567000"), "-12345678901234567168");
+        assert_eq!(read_as("100000000000000000000000"), "99999999999999991611392");
+        assert_eq!(read_as(&"9".repeat(400)), "Infinity");
+        assert_eq!(read_as(&format!("-{}", "9".repeat(400))), "-Infinity");
+    }
+
+    fn text_lossy(number: &str) -> LossyNumber {
+        format(number, &MIN).unwrap().lossy.remove(0)
     }
 }

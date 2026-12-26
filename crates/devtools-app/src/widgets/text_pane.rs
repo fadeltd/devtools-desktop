@@ -10,8 +10,12 @@ use super::document::Document;
 use super::viewer::viewer;
 
 /// Editors lay out all of their text on every frame, so past this it is
-/// read-only. 1 MB took 50 ms a frame, and up to 200 ms per typed character.
+/// opens read-only. 1 MB took 50 ms a frame, and up to 200 ms per typed character.
 pub const MAX_EDITABLE_BYTES: usize = 256 * 1024;
+
+/// Text that is already being edited may grow to this. Locking it at the first
+/// limit would take the keyboard and undo away in the middle of a word.
+const MAX_GROWN_BYTES: usize = 2 * MAX_EDITABLE_BYTES;
 
 pub struct TextPane {
     content: Content,
@@ -69,17 +73,11 @@ impl TextPane {
             self.show(ui, id);
             return false;
         };
-        let mut changed = false;
         if let Some(replaced) = take_large_paste(ui, Id::unique(id), text) {
-            *text = replaced;
-            changed = true;
-        } else {
-            changed |= editor(ui, id, text, hint);
+            *self = replaced.into();
+            return true;
         }
-        if changed && text.len() > MAX_EDITABLE_BYTES {
-            *self = std::mem::take(text).into();
-        }
-        changed
+        editor(ui, id, text, hint)
     }
 
     /// Show the text for selecting and copying only.
@@ -125,9 +123,10 @@ fn take_large_paste(ui: &Ui, id: Id, text: &str) -> Option<String> {
         return None;
     }
     let pasted = ui.input_mut(|input| {
-        let index = input.events.iter().position(
-            |event| matches!(event, Event::Paste(p) if p.len() + text.len() > MAX_EDITABLE_BYTES),
-        )?;
+        let index = input.events.iter().position(|event| {
+            matches!(event, Event::Paste(pasted) if pasted.len() > MAX_EDITABLE_BYTES
+                || pasted.len() + text.len() > MAX_GROWN_BYTES)
+        })?;
         match input.events.remove(index) {
             Event::Paste(pasted) => Some(pasted),
             _ => None,

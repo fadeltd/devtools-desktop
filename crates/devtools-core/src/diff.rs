@@ -95,17 +95,19 @@ pub fn compare(old: &str, new: &str, limit: Duration) -> Diff {
             stats.added += added - changed;
         }
         if refine(op, &old_side.lines, &new_side.lines) && Instant::now() < deadline {
-            for change in text_diff.iter_inline_changes_deadline(op, Some(deadline)) {
-                let segments = change
-                    .values()
-                    .iter()
-                    .map(|(emphasized, text)| Segment {
-                        text: (*text).to_owned(),
-                        emphasized: *emphasized,
-                    })
-                    .collect();
-                rows.push(row(change.tag(), change.old_index(), change.new_index(), segments));
-            }
+            let refined =
+                text_diff.iter_inline_changes_deadline(op, Some(deadline)).map(|change| {
+                    let segments = change
+                        .values()
+                        .iter()
+                        .map(|(emphasized, text)| Segment {
+                            text: (*text).to_owned(),
+                            emphasized: *emphasized,
+                        })
+                        .collect();
+                    row(change.tag(), change.old_index(), change.new_index(), segments)
+                });
+            push_every_line(&mut rows, refined, op, &old_side.lines, &new_side.lines);
         } else {
             for change in text_diff.iter_changes(op) {
                 let segments = vec![Segment { text: change.value().to_owned(), emphasized: false }];
@@ -137,6 +139,28 @@ fn refine(op: &DiffOp, old: &[&str], new: &[&str]) -> bool {
     matches!(op, DiffOp::Replace { .. })
         && small(&old[op.old_range()])
         && small(&new[op.new_range()])
+}
+
+/// Add the refined rows of a changed block, removed lines before added ones.
+/// `similar` leaves out blank lines at the end of a side, so any line it did
+/// not return is added here as it stands.
+fn push_every_line(
+    rows: &mut Vec<Row>,
+    refined: impl Iterator<Item = Row>,
+    op: &DiffOp,
+    old: &[&str],
+    new: &[&str],
+) {
+    let plain = |text: &str| vec![Segment { text: text.to_owned(), emphasized: false }];
+    let mut refined = refined.peekable();
+    for i in op.old_range() {
+        let found = refined.next_if(|r| r.kind == RowKind::Removed && r.old_line == Some(i + 1));
+        rows.push(found.unwrap_or_else(|| row(ChangeTag::Delete, Some(i), None, plain(old[i]))));
+    }
+    for i in op.new_range() {
+        let found = refined.next_if(|r| r.kind == RowKind::Added && r.new_line == Some(i + 1));
+        rows.push(found.unwrap_or_else(|| row(ChangeTag::Insert, None, Some(i), plain(new[i]))));
+    }
 }
 
 fn row(tag: ChangeTag, old: Option<usize>, new: Option<usize>, segments: Vec<Segment>) -> Row {
@@ -294,6 +318,56 @@ mod tests {
         let d = diff(old, new);
         assert_eq!(side(&d, RowKind::Added), old.lines().collect::<Vec<_>>());
         assert_eq!(side(&d, RowKind::Removed), new.lines().collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn blank_lines_next_to_an_edited_line_keep_their_rows() {
+        let numbered = |d: &Diff| -> Vec<_> {
+            d.rows.iter().map(|r| (r.kind, r.old_line, r.new_line)).collect()
+        };
+        let d = diff("import os, sys\n\ndef main():\n", "import os\ndef main():\n");
+        assert_eq!(
+            numbered(&d),
+            [
+                (RowKind::Removed, Some(1), None),
+                (RowKind::Removed, Some(2), None),
+                (RowKind::Added, None, Some(1)),
+                (RowKind::Same, Some(3), Some(2)),
+            ]
+        );
+        let d = diff("title: old\nbody\n", "title: new\n\nbody\n");
+        assert_eq!(side(&d, RowKind::Removed), ["title: new", "", "body"]);
+    }
+
+    #[test]
+    fn any_small_diff_rebuilds_both_sides() {
+        const LINES: [&str; 6] = ["", " ", "a b", "a c", "x", "é b"];
+        // A fixed xorshift sequence, so a failure can be repeated.
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut next = |below: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            usize::try_from(state % below).unwrap()
+        };
+        for _ in 0..20_000 {
+            let mut text = || -> String {
+                let count = next(7);
+                (0..count).map(|_| format!("{}\n", LINES[next(6)])).collect()
+            };
+            let (old, new) = (text(), text());
+            let d = diff(&old, &new);
+            assert_eq!(
+                side(&d, RowKind::Added),
+                old.lines().collect::<Vec<_>>(),
+                "{old:?} {new:?}"
+            );
+            assert_eq!(
+                side(&d, RowKind::Removed),
+                new.lines().collect::<Vec<_>>(),
+                "{old:?} {new:?}"
+            );
+        }
     }
 
     #[test]

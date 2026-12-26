@@ -119,12 +119,19 @@ pub fn copy(ctx: &egui::Context, text: &str) {
 
 pub fn paste(ctx: &egui::Context) -> Option<String> {
     match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get_text()) {
-        Ok(text) => Some(text),
+        Ok(text) => Some(as_pasted(text)),
         Err(_) => {
             notice::error(ctx, "There is no text on the clipboard");
             None
         }
     }
+}
+
+/// The keyboard shortcut turns Windows line breaks into `\n` before the app
+/// sees them, so the button does too. Otherwise the same clipboard would encode
+/// to different Base64. Opened files keep their line breaks.
+fn as_pasted(text: String) -> String {
+    text.replace("\r\n", "\n")
 }
 
 /// Ask for a file and read it.
@@ -139,5 +146,16 @@ pub fn save(ctx: &egui::Context, name: &str, bytes: &[u8]) {
     match std::fs::write(&path, bytes) {
         Ok(()) => notice::info(ctx, "Saved"),
         Err(error) => notice::error(ctx, format!("Could not save the file: {error}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_paste_button_gives_the_same_text_as_the_shortcut() {
+        assert_eq!(as_pasted("a\r\nb\n\r\n".into()), "a\nb\n\n");
+        assert_eq!(as_pasted("a\rb".into()), "a\rb");
     }
 }

@@ -351,6 +351,19 @@ mod tests {
     }
 
     #[test]
+    fn typing_past_the_limit_does_not_lock_the_text() {
+        let mut harness = harness();
+        let full = "x\n".repeat(crate::widgets::text_pane::MAX_EDITABLE_BYTES / 2);
+        type_into(&mut harness, "json-input", &full);
+        // A keystroke, then a small paste.
+        harness.event(egui::Event::Text("y".into()));
+        harness.step();
+        type_into(&mut harness, "json-input", "z");
+        harness.run_steps(2);
+        assert!(!shows(&harness, "Large text, read-only"));
+    }
+
+    #[test]
     fn the_diff_result_gets_about_half_the_window() {
         let mut harness = harness();
         open_tool(&mut harness, "diff");
