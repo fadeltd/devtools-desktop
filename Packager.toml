@@ -5,6 +5,15 @@ productName = "DevTools"
 version = "0.1.0"
 identifier = "dev.fadeltd.devtools"
 description = "Offline developer toolbox: JSON, YAML, TOML, diff, Base64, JWT, URL, hashes and text"
+# Only the .deb shows this. Without it, the package says "(none)".
+longDescription = """
+DevTools is a set of developer tools in one window: format JSON, compare
+text, encode and decode Base64 and URLs, decode JWTs, compute hashes, convert
+between YAML, TOML and JSON, sort and deduplicate lists, and count words.
+
+It works offline. Nothing you paste leaves your computer, and nothing is
+written to disk unless you save it.
+"""
 homepage = "https://devtools.fadeltd.dev"
 authors = ["fadeltd"]
 publisher = "fadeltd"
@@ -33,6 +42,8 @@ minimumSystemVersion = "11.0"
 installMode = "currentUser"
 
 [deb]
+# The default comes from productName, and would be "dev-tools".
+packageName = "devtools-desktop"
 # Loaded at run time, so the packager cannot find them by itself.
 depends = [
   "libegl1",
