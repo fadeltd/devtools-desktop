@@ -22,6 +22,7 @@ pub struct TextStatsTool {
     job: Job<Outcome>,
 }
 
+/// Long words are already cut to the length that is shown.
 struct Outcome {
     stats: Stats,
     phrases: Vec<Phrase>,
@@ -46,10 +47,14 @@ impl TextStatsTool {
             return;
         }
         let (input, options) = (self.input.shared(), self.options);
-        self.job.submit(ctx, move || Outcome {
-            stats: text_stats::analyze(&input),
-            phrases: text_stats::frequencies(&input, &options),
-            size: options.size,
+        self.job.submit(ctx, move || {
+            let mut stats = text_stats::analyze(&input);
+            stats.longest_word = shown(&stats.longest_word);
+            let mut phrases = text_stats::frequencies(&input, &options);
+            for phrase in &mut phrases {
+                phrase.text = shown(&phrase.text);
+            }
+            Outcome { stats, phrases, size: options.size }
         });
     }
 
@@ -106,7 +111,7 @@ type Row = (&'static str, String, &'static str);
 fn groups(stats: &Stats) -> [(&'static str, Vec<Row>); 4] {
     let words = stats.words > 0;
     let average = if words { format!("{:.1}", stats.average_word_length) } else { "—".into() };
-    let longest = if words { shown(&stats.longest_word) } else { "—".into() };
+    let longest = if words { stats.longest_word.clone() } else { "—".into() };
     [
         (
             "Characters",
@@ -209,7 +214,7 @@ fn frequencies(ui: &mut Ui, phrases: &[Phrase]) {
                 let share = format!("{:.1}%", phrase.share * 100.0);
                 ui.label(RichText::new(share).monospace().color(theme::MUTED));
             });
-            ui.add(Label::new(RichText::new(shown(&phrase.text)).monospace()));
+            ui.add(Label::new(RichText::new(&phrase.text).monospace()));
             ui.end_row();
         }
     });

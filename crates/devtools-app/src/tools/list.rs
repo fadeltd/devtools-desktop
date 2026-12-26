@@ -32,7 +32,7 @@ impl Outcome {
         if output.lookalikes > 0 {
             warnings.push(format!(
                 "{} lines look the same as another one but are encoded differently, such as é as \
-                 one character or as two. They count as different lines.",
+                 one character or as two. Duplicates treats them as the same line.",
                 output.lookalikes
             ));
         }

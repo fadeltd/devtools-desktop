@@ -23,7 +23,7 @@ The ICU data makes the app larger. I will measure by how much and report it.
 ## Tools
 
 **YAML / TOML / JSON** (`convert/`)
-- From: Auto, YAML, JSON or TOML. To: YAML, JSON or TOML. Indent: 2 or 4 spaces, plus tabs and minified for JSON. Swap moves the result to the input.
+- From: Auto, YAML, JSON or TOML. To: YAML, JSON or TOML. Indent: 2 or 4 spaces, plus tabs and minified for JSON. Swap moves the result to the input. It is off while one document of several is picked, because the others would be lost.
 - Auto-detection tries JSON, then TOML, then YAML. For broken input it shows the errors of the format the text looks like.
 - A stream with several YAML documents becomes a JSON array, or you pick one document. TOML needs a pick.
 - **Same format in and out:** says "This is already YAML" and converts nothing. Errors in the input are still shown.
@@ -56,6 +56,10 @@ The ICU data makes the app larger. I will measure by how much and report it.
 - YAML output puts text with tabs, or with line breaks at either end, in double quotes. The value is the same.
 - A list with no lines left is empty. The web keeps the final line break.
 - `a\r\nb` is one paragraph. The web counts two, which is a bug there.
+- Text that looks like JSON but is only valid as YAML, such as `{"a":1 "b":2}`, is converted with a warning. The web says nothing.
+- A number such as `08901` gets a note that its zero is lost. The web has that note only for octal digits.
+- Comments after a value in TOML are noted as dropped, too. The web only sees whole lines.
+- "Keep the last one" also applies to "Only repeated lines" and "Count", and a counted blank line is still blank to "Blank lines". On the web both are ignored.
 - Chinese, Japanese and Thai word breaks depend on the version of the Unicode data, so a few differ.
 
 **Out of scope:** YAML to YAML formatting, the other 11 list operations, chained steps and shareable links.

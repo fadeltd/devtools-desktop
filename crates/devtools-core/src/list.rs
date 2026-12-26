@@ -225,24 +225,28 @@ fn deduplicate<'a>(lines: Lines<'a>, options: &Options) -> Lines<'a> {
     drop(by_key);
 
     let mut lines = lines;
-    let mut take = |index: usize| std::mem::take(&mut lines[index]);
+    let mut take = |group: &Group| {
+        std::mem::take(&mut lines[if options.keep_last { group.last } else { group.first }])
+    };
     groups
         .iter()
         .filter_map(|group| match options.duplicates {
-            Duplicates::Keep | Duplicates::Remove => {
-                Some(take(if options.keep_last { group.last } else { group.first }))
-            }
-            Duplicates::OnlyRepeated => (group.count > 1).then(|| take(group.first)),
-            Duplicates::OnlyUnique => (group.count == 1).then(|| take(group.first)),
-            Duplicates::Count => Some(format!("{}\t{}", group.count, take(group.first)).into()),
+            Duplicates::Keep | Duplicates::Remove => Some(take(group)),
+            Duplicates::OnlyRepeated => (group.count > 1).then(|| take(group)),
+            Duplicates::OnlyUnique => (group.count == 1).then(|| take(group)),
+            Duplicates::Count => Some(format!("{}\t{}", group.count, take(group)).into()),
         })
         .collect()
 }
 
 fn sorted<'a>(lines: Lines<'a>, sort: Sort, options: &Options) -> Lines<'a> {
+    let is_blank_line = |line: &Cow<str>| match line.split_once('\t') {
+        Some((_, line)) if options.duplicates == Duplicates::Count => is_blank(line),
+        _ => is_blank(line),
+    };
     let (mut blanks, mut body) = match options.blanks {
         Blanks::InOrder => (Vec::new(), lines),
-        _ => lines.into_iter().partition(|line| is_blank(line)),
+        _ => lines.into_iter().partition(is_blank_line),
     };
     match sort {
         Sort::Natural | Sort::Alphabetical => {
@@ -270,9 +274,20 @@ fn sorted<'a>(lines: Lines<'a>, sort: Sort, options: &Options) -> Lines<'a> {
 }
 
 fn count_lookalikes(lines: &Lines) -> usize {
-    let mut forms: HashMap<Cow<str>, HashSet<&str>> = HashMap::new();
+    // Of two forms, at least one is not the composed one. Most text has none,
+    // and remembering every line would take several times the memory.
+    let mut forms: HashMap<Cow<str>, HashSet<&str>> = lines
+        .iter()
+        .filter(|line| !NFC.is_normalized(line))
+        .map(|line| (NFC.normalize(line), HashSet::new()))
+        .collect();
+    if forms.is_empty() {
+        return 0;
+    }
     for line in lines {
-        forms.entry(NFC.normalize(line)).or_default().insert(line);
+        if let Some(forms) = forms.get_mut(&NFC.normalize(line)) {
+            forms.insert(line);
+        }
     }
     forms.values().map(HashSet::len).filter(|count| *count > 1).sum()
 }
@@ -486,5 +501,28 @@ mod tests {
         let output = run("a\na\n", &dedupe(Duplicates::OnlyUnique));
         assert_eq!((output.text.as_str(), output.lines_out), ("", 0));
         assert_eq!(run("", &Options::default()).text, "");
+    }
+
+    #[test]
+    fn keeps_the_last_one_in_every_mode() {
+        let last =
+            |duplicates| Options { keep_last: true, case_sensitive: false, ..dedupe(duplicates) };
+        let input = "Apple\nb\napple\n";
+        assert_eq!(text(input, last(Duplicates::Remove)), "apple\nb\n");
+        assert_eq!(text(input, last(Duplicates::OnlyRepeated)), "apple\n");
+        assert_eq!(text(input, last(Duplicates::Count)), "2\tapple\n1\tb\n");
+        assert_eq!(text(input, last(Duplicates::OnlyUnique)), "b\n");
+    }
+
+    #[test]
+    fn a_counted_blank_line_is_still_blank() {
+        let counted = |blanks| Options {
+            blanks,
+            ..Options { sort: Some(Sort::Natural), ..dedupe(Duplicates::Count) }
+        };
+        let input = "b\n\n\na\n";
+        assert_eq!(text(input, counted(Blanks::Remove)), "1\ta\n1\tb\n");
+        assert_eq!(text(input, counted(Blanks::Last)), "1\ta\n1\tb\n2\t\n");
+        assert_eq!(text(input, counted(Blanks::First)), "2\t\n1\ta\n1\tb\n");
     }
 }

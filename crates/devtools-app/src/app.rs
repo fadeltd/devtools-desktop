@@ -823,6 +823,16 @@ mod tests {
         wait_for(&mut harness, "Pick the document to convert");
         choose(&mut harness, "Document", "2 of 2");
         wait_for(&mut harness, "b = 2\n");
+        // The first document would be lost.
+        let swap_is_off = |harness: &Harness<Option<App>>| {
+            harness.get_by_label("Swap").accesskit_node().is_disabled()
+        };
+        assert!(swap_is_off(&harness));
+        choose(&mut harness, "Document", "All");
+        wait_for(&mut harness, "Pick the document to convert");
+        assert!(!swap_is_off(&harness));
+        choose(&mut harness, "Document", "2 of 2");
+        wait_for(&mut harness, "b = 2\n");
         // New text starts over.
         drop_files(&mut harness, &[("a.yaml", b"a: 1\r\nb: |\r\n  x\r\n  y\r\n")]);
         wait_for(&mut harness, "a = 1\nb = \"x\\ny\\n\"\n");

@@ -17,8 +17,7 @@ pub(super) fn read(text: &str) -> Result<Reading, ToolError> {
     let mut reading = Reading::new(Format::Toml);
     reading.documents.push(Node { at: 0, value: reader.table(table.get_ref())? });
     reading.dates = reader.dates;
-    // Good enough to say so: a line of a longer string can look like one too.
-    reading.comments = text.lines().any(|line| line.trim_start().starts_with('#'));
+    reading.comments = has_comments(text);
     Ok(reading)
 }
 
@@ -35,6 +34,43 @@ fn explain(text: &str, error: &toml::de::Error) -> ToolError {
         Some(span) => result.at(Position::at(text, span.start)),
         None => result,
     }
+}
+
+/// Whether valid TOML has a `#` outside of its strings.
+fn has_comments(text: &str) -> bool {
+    let mut rest = text;
+    while let Some(at) = rest.find(['#', '"', '\'']) {
+        rest = &rest[at..];
+        let quote = &rest[..1];
+        if quote == "#" {
+            return true;
+        }
+        let long = rest.starts_with(&quote.repeat(3));
+        let end = if long { &rest[..3] } else { quote };
+        rest = &rest[end.len()..];
+        while !rest.is_empty() && !rest.starts_with(end) {
+            let escape = quote == "\"" && rest.starts_with('\\');
+            let mut chars = rest.chars();
+            chars.nth(usize::from(escape));
+            rest = chars.as_str();
+        }
+        rest = rest.strip_prefix(end).unwrap_or_default();
+        // A long string can have one or two more quotes right before its end.
+        if long {
+            rest = rest.trim_start_matches(quote);
+        }
+    }
+    false
+}
+
+/// A date the way it was written, with the usual `T` and `Z`. The parser would
+/// leave out zeros at the end of a second, and digits after the ninth.
+fn written_date(source: &str) -> String {
+    let mut date = source.to_ascii_uppercase();
+    if date.as_bytes().get(10) == Some(&b' ') {
+        date.replace_range(10..11, "T");
+    }
+    date
 }
 
 struct Reader<'a> {
@@ -66,9 +102,9 @@ impl Reader<'_> {
             },
             DeValue::Float(number) => Value::Float(float(number.as_str())),
             DeValue::Boolean(value) => Value::Bool(*value),
-            DeValue::Datetime(date) => {
+            DeValue::Datetime(_) => {
                 self.dates += 1;
-                Value::String(date.to_string().into())
+                Value::String(written_date(&self.text[value.span()]).into())
             }
             DeValue::Array(array) => {
                 let item = |item: &Spanned<DeValue>| {

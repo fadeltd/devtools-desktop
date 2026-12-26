@@ -38,6 +38,7 @@ pub(super) fn read(text: &str) -> Reading {
         merges: 0,
         booleans: Examples::default(),
         octals: Examples::default(),
+        padded: Examples::default(),
         sexagesimals: Examples::default(),
     };
     // What stopped it is already among the problems.
@@ -69,6 +70,8 @@ struct Reader<'a> {
     merges: usize,
     booleans: Examples,
     octals: Examples,
+    /// Numbers with a zero in front that are not octal either.
+    padded: Examples,
     sexagesimals: Examples,
 }
 
@@ -306,7 +309,9 @@ impl<'a> Reader<'a> {
 
     fn collection_tag(&mut self, tag: Option<&Tag>, expected: &str, span: &Span) {
         match tag {
-            Some(tag) if core_tag(tag) != Some(expected) => self.unknown_tag(tag, span),
+            Some(tag) if !is_lone(tag) && core_tag(tag) != Some(expected) => {
+                self.unknown_tag(tag, span);
+            }
             _ => {}
         }
     }
@@ -323,8 +328,9 @@ impl<'a> Reader<'a> {
     fn compare_with_1_1(&mut self, text: &str, value: &Value, at: usize) {
         let examples = match value {
             Value::String(_) if boolean_1_1(text).is_some() => &mut self.booleans,
-            Value::String(_) if sexagesimal(text).is_some() => &mut self.sexagesimals,
+            Value::String(_) if is_sexagesimal(text) => &mut self.sexagesimals,
             Value::Int(_) if is_octal_1_1(text) => &mut self.octals,
+            Value::Int(_) if is_padded(text) => &mut self.padded,
             _ => return,
         };
         examples.add(self.text, text, at);
@@ -353,14 +359,19 @@ impl<'a> Reader<'a> {
         }
         if let Some(places) = self.booleans.places() {
             notes.push(format!(
-                "Kept as text: {places}. YAML 1.1 parsers such as PyYAML read this as true or \
-                 false."
+                "Kept as text: {places}. YAML 1.1 parsers can read this as true or false."
             ));
         }
         if let Some(places) = self.octals.places() {
             notes.push(format!(
                 "Read as decimal: {places}. A leading zero means nothing in YAML 1.2, but YAML \
                  1.1 parsers read an octal number. Write 0o755 for octal, or add quotes for text."
+            ));
+        }
+        if let Some(places) = self.padded.places() {
+            notes.push(format!(
+                "Read as a number: {places}. The zero in front is lost, and YAML 1.1 parsers \
+                 read text. Add quotes to keep it."
             ));
         }
         if let Some(places) = self.sexagesimals.places() {
@@ -405,10 +416,12 @@ fn offset(span: &Span) -> usize {
 /// The name of a tag that every YAML parser knows. `!` alone means text.
 fn core_tag(tag: &Tag) -> Option<&str> {
     let known = |name: &&str| ["str", "int", "float", "bool", "null", "map", "seq"].contains(name);
-    match tag.parts() {
-        ("", "!") | ("!", "") => Some("str"),
-        _ => tag.core_suffix().filter(known),
-    }
+    if is_lone(tag) { Some("str") } else { tag.core_suffix().filter(known) }
+}
+
+/// `!` alone. On a list or a map it changes nothing.
+fn is_lone(tag: &Tag) -> bool {
+    matches!(tag.parts(), ("", "!") | ("!", ""))
 }
 
 fn written_tag(tag: &Tag) -> String {
@@ -565,8 +578,32 @@ fn is_octal_1_1(text: &str) -> bool {
     unsigned.strip_prefix('0').is_some_and(|rest| is_all(rest, |b| matches!(b, b'0'..=b'7' | b'_')))
 }
 
+/// A whole number with a zero in front, such as `08901`.
+fn is_padded(text: &str) -> bool {
+    let unsigned = text.strip_prefix(['-', '+']).unwrap_or(text);
+    unsigned.strip_prefix('0').is_some_and(|rest| is_all(rest, |b| b.is_ascii_digit()))
+}
+
+/// Whether a text looks like base 60, even when it is too long to work out.
+fn is_sexagesimal(text: &str) -> bool {
+    let unsigned = text.strip_prefix(['-', '+']).unwrap_or(text);
+    let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+    let digit = |b: u8| b.is_ascii_digit() || b == b'_';
+    let Some((first, rest)) = whole.split_once(':') else { return false };
+    first.starts_with(|c: char| c.is_ascii_digit())
+        && is_all(first, digit)
+        && fraction.bytes().all(digit)
+        && rest.split(':').all(|part| {
+            is_all(part, |b| b.is_ascii_digit())
+                && (part.len() == 1 || part.len() == 2 && part.as_bytes()[0] < b'6')
+        })
+}
+
 /// Base 60, as in `22:22` or `1:30:00.5`.
 fn sexagesimal(text: &str) -> Option<Value> {
+    if !is_sexagesimal(text) {
+        return None;
+    }
     let (sign, unsigned) = match text.strip_prefix(['-', '+']) {
         Some(rest) => (text[..1].trim_start_matches('+'), rest),
         None => ("", text),
@@ -576,20 +613,9 @@ fn sexagesimal(text: &str) -> Option<Value> {
         None => (unsigned, None),
     };
     let (first, rest) = whole.split_once(':')?;
-    let digit = |b: u8| b.is_ascii_digit() || b == b'_';
-    if !first.starts_with(|c: char| c.is_ascii_digit())
-        || !is_all(first, digit)
-        || fraction.is_some_and(|fraction| !fraction.bytes().all(digit))
-    {
-        return None;
-    }
     let mut total: u128 = first.replace('_', "").parse().ok()?;
     for part in rest.split(':') {
-        if part.len() > 2 || !is_all(part, |b| b.is_ascii_digit()) {
-            return None;
-        }
-        let part = part.parse().ok().filter(|part| *part < 60)?;
-        total = total.checked_mul(60)?.checked_add(part)?;
+        total = total.checked_mul(60)?.checked_add(part.parse().ok()?)?;
     }
     Some(match fraction {
         None => Value::Int(decimal(&format!("{sign}{total}"), 10)?),
@@ -767,6 +793,7 @@ fn is_plain(text: &str) -> bool {
         && !text.contains(" #")
         && !matches!(text, "=" | "<<" | "." | "+." | "-.")
         && !is_date(text)
+        && !is_sexagesimal(text)
         && matches!(resolve_1_2(text), Value::String(_))
         && matches!(resolve_1_1(text), Value::String(_))
 }

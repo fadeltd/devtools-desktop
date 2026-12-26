@@ -797,3 +797,80 @@ fn any_text_gives_an_answer() {
         }
     }
 }
+
+// ------------------------------------------------------- Found in the review
+
+#[test]
+fn says_so_when_a_leading_zero_is_lost() {
+    for number in ["08901", "0123456789", "000189", "-09"] {
+        let result = ok(&format!("zip: {number}"), Yaml, Json);
+        assert!(mentions(&result.notes, number), "{number}: {:?}", result.notes);
+        assert!(!mentions(&result.notes, "octal"), "{number}: {:?}", result.notes);
+    }
+    assert!(mentions(&ok("mode: 0755", Yaml, Json).notes, "octal"));
+    assert!(ok("a: 0\nb: 10\nc: -0\nd: 0.5\ne: \"08\"", Yaml, Json).notes.is_empty());
+}
+
+#[test]
+fn dates_keep_the_digits_they_were_written_with() {
+    for (date, expected) in [
+        ("1979-05-27T07:32:00.500Z", "1979-05-27T07:32:00.500Z"),
+        ("1979-05-27 07:32:00.000-07:00", "1979-05-27T07:32:00.000-07:00"),
+        ("1979-05-27t07:32:00z", "1979-05-27T07:32:00Z"),
+        ("07:32:00.000", "07:32:00.000"),
+        ("00:32:00.999999999999", "00:32:00.999999999999"),
+        ("1979-05-27", "1979-05-27"),
+    ] {
+        let json = min(&format!("\"é\" = [ {date} ] # now"), Toml);
+        assert_eq!(json, format!("{{\"é\":[\"{expected}\"]}}"));
+    }
+}
+
+#[test]
+fn json_that_is_only_valid_as_yaml_gets_a_warning() {
+    for (input, column) in [(r#"{"a":1 "b":2}"#, 8), (r#"{"a": tru}"#, 10), ("[1 2, 3]", 4)] {
+        let to = if input.starts_with('[') { Json } else { Toml };
+        let result = ok(input, None, to);
+        let place = format!("line 1, column {column}");
+        assert!(mentions(&result.warnings, "not valid JSON"), "{input}: {:?}", result.warnings);
+        assert!(mentions(&result.warnings, &place), "{input}: {:?}", result.warnings);
+        assert!(ok(input, Yaml, to).warnings.is_empty());
+    }
+    assert!(ok("a: [1 2]", None, Json).warnings.is_empty());
+}
+
+#[test]
+fn long_base_60_text_is_quoted() {
+    let digits = "1".repeat(45);
+    let yaml = text(&format!("{{\"q\":\"{digits}:10\"}}"), Json, Yaml);
+    assert_eq!(yaml, format!("q: \"{digits}:10\"\n"));
+}
+
+#[test]
+fn notices_comments_after_values_in_toml() {
+    for input in ["a = 1 # note", "a = [ # note\n 1 ]", "[t] # note", "a = '\\' # note"] {
+        assert!(mentions(&ok(input, Toml, Json).notes, "Comments"), "{input}");
+    }
+    for input in [
+        "a = '# no'",
+        "a = \"\\\" # no\"",
+        "a = \"\"\"\n# no \"quotes\" # no\n\"\"\"",
+        "a = \"\"\"x\"\"\"\"\"\nb = '#'",
+        "a = '''\n# no \\'''",
+        "\"#a\" = \"\"",
+    ] {
+        assert!(ok(input, Toml, Json).notes.is_empty(), "{input}");
+    }
+}
+
+#[test]
+fn nothing_but_comments_is_empty() {
+    for to in [Json, Toml] {
+        assert_eq!(convert("# only\n\n# this\n", &options(None, to)).outcome, Outcome::Empty);
+    }
+}
+
+#[test]
+fn a_lone_exclamation_mark_on_a_collection_changes_nothing() {
+    assert_eq!(min("a: ! [x]\nb: ! {c: 1}\nd: ! 1", Yaml), r#"{"a":["x"],"b":{"c":1},"d":"1"}"#);
+}

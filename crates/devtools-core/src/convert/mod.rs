@@ -135,11 +135,13 @@ fn detect(text: &str) -> Reading {
         return json;
     }
     let toml = read(text, Format::Toml);
-    if toml.errors.is_empty() {
+    // Nothing but comments is valid too, but that is true of YAML as well.
+    let is_empty = |d: &Node| matches!(&d.value, Value::Map(members) if members.is_empty());
+    if toml.errors.is_empty() && !toml.documents.iter().all(is_empty) {
         return toml;
     }
     let guess = guess(text);
-    let yaml = read(text, Format::Yaml);
+    let mut yaml = read(text, Format::Yaml);
     // `a = ` is a string in YAML, but that is not what anyone means by it.
     let only_text = yaml.unconvertible.is_empty()
         && yaml.documents.iter().all(|d| !matches!(d.value, Value::List(_) | Value::Map(_)));
@@ -147,6 +149,17 @@ fn detect(text: &str) -> Reading {
     match guess {
         Format::Json if !accepted => json,
         Format::Toml if !accepted => toml,
+        Format::Json => {
+            // Without its quotes or commas, JSON can be YAML with other values.
+            let error = json.errors.finish().swap_remove(0);
+            let place = error.position.map(|p| format!(" (line {}, column {})", p.line, p.column));
+            yaml.warnings.push(format!(
+                "This is not valid JSON{}, so it was read as YAML. Choose JSON under From to see \
+                 what is wrong.",
+                place.unwrap_or_default()
+            ));
+            yaml
+        }
         _ => yaml,
     }
 }

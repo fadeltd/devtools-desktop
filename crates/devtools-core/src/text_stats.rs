@@ -261,20 +261,25 @@ pub fn frequencies(text: &str, options: &FrequencyOptions) -> Vec<Phrase> {
         phrases.retain(|(_, count)| *count >= least);
     }
     let alphabetical = collator(false, true);
-    let mut phrases: Vec<Phrase> = phrases
-        .into_iter()
-        .map(|(words, count)| Phrase {
-            text: words.join(" "),
-            count,
-            share: count as f64 / total as f64,
-        })
-        .collect();
-    phrases.sort_by(|a, b| {
-        let by_text = || alphabetical.compare(&a.text, &b.text).then_with(|| a.text.cmp(&b.text));
-        b.count.cmp(&a.count).then_with(by_text)
-    });
-    phrases.truncate(options.limit);
-    phrases
+    let mut top: Vec<Phrase> = Vec::new();
+    // Every phrase of a text can be tied, so most are compared only with the
+    // last one of the list.
+    for (words, count) in phrases {
+        let phrase = Phrase { text: words.join(" "), count, share: count as f64 / total as f64 };
+        let goes_after = |other: &Phrase| {
+            let by_text = || alphabetical.compare(&other.text, &phrase.text);
+            let by_code_point = || other.text.cmp(&phrase.text);
+            (phrase.count.cmp(&other.count).then_with(by_text).then_with(by_code_point)).is_lt()
+        };
+        if top.len() >= options.limit {
+            if top.last().is_none_or(goes_after) {
+                continue;
+            }
+            top.pop();
+        }
+        top.insert(top.partition_point(goes_after), phrase);
+    }
+    top
 }
 
 /// Such as `1 min 30 sec`.
@@ -468,5 +473,17 @@ mod tests {
         let ignoring = FrequencyOptions { ignore_common: true, ..pairs };
         let found = names("speed of light and speed of sound", ignoring);
         assert_eq!(found, ["light speed", "speed light", "speed sound"]);
+    }
+
+    #[test]
+    fn a_limit_gives_the_start_of_the_full_list() {
+        let text = "b a d c b É e É z y x é w a";
+        for size in 1..=3 {
+            let all = frequencies(text, &FrequencyOptions { size, limit: 1000, ..WORDS });
+            for limit in 0..=all.len() + 1 {
+                let some = frequencies(text, &FrequencyOptions { size, limit, ..WORDS });
+                assert_eq!(some, all[..limit.min(all.len())], "{size} {limit}");
+            }
+        }
     }
 }

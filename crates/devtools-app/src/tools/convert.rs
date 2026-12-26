@@ -125,7 +125,17 @@ impl ConvertTool {
         let mut from = vec![(None, "Auto")];
         from.extend(formats.map(|format| (Some(format), format.name())));
         let mut changed = labelled_segments(ui, "From", &mut self.from, &from);
-        if ui.add_enabled(!self.job.busy(), Button::new("Swap")).clicked() {
+        let documents = self.job.result().map_or(0, |conversion| conversion.documents);
+        // The result has only one of the documents, and would replace them all.
+        let loses_documents =
+            documents > 1 && self.document.is_some_and(|picked| picked < documents);
+        let swap = ui.add_enabled(!self.job.busy() && !loses_documents, Button::new("Swap"));
+        let swap = if loses_documents {
+            swap.on_disabled_hover_text("Swap would drop the other documents")
+        } else {
+            swap
+        };
+        if swap.clicked() {
             self.swap(&ctx);
         }
         let to = formats.map(|format| (format, format.name()));
@@ -144,7 +154,6 @@ impl ConvertTool {
             Format::Toml => false,
         };
 
-        let documents = self.job.result().map_or(0, |conversion| conversion.documents);
         if documents > 1 {
             ui.add_space(6.0);
             changed |= pick_document(ui, &mut self.document, documents);
