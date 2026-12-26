@@ -1,5 +1,10 @@
+use std::sync::Arc;
+
 use devtools_core::text_stats::{self, FrequencyOptions, Phrase, Stats, duration};
-use eframe::egui::{Align, Context, Frame, Grid, Label, Layout, Margin, RichText, ScrollArea, Ui};
+use eframe::egui::{
+    Align, Color32, Context, Frame, Galley, Layout, Margin, RichText, ScrollArea, TextStyle, Ui,
+    vec2,
+};
 
 use crate::files::{self, OpenedFile, size_label};
 use crate::job::Job;
@@ -15,6 +20,11 @@ use crate::{notice, theme};
 const MAX_WORD_CHARS: usize = 60;
 
 const LABEL_WIDTH: f32 = 124.0;
+const COLUMN_GAP: f32 = 24.0;
+const ROW_HEIGHT: f32 = 20.0;
+/// The notes go below the values where the two don't get this much each.
+const MIN_NOTE_WIDTH: f32 = 120.0;
+const MIN_VALUE_WIDTH: f32 = 90.0;
 
 pub struct TextStatsTool {
     input: TextPane,
@@ -92,7 +102,7 @@ impl TextStatsTool {
         ScrollArea::vertical().id_salt("stats-output").auto_shrink(false).show(ui, |ui| {
             for (title, rows) in groups(stats) {
                 header(ui, title, "", |_| {});
-                counts(ui, title, &rows);
+                counts(ui, &rows);
             }
             let title = match size {
                 1 => "Most frequent words",
@@ -177,24 +187,81 @@ fn summary(stats: &Stats) -> String {
     )
 }
 
-fn table(ui: &mut Ui, id: &str, columns: usize, add: impl FnOnce(&mut Ui)) {
+/// Text, the width of its column, and the side of the column it is on.
+type Cell = (Arc<Galley>, f32, Align);
+
+fn lay_out(ui: &Ui, text: &str, style: TextStyle, color: Color32, width: f32) -> Arc<Galley> {
+    ui.painter().layout(text.to_owned(), style.resolve(ui.style()), color, width)
+}
+
+/// The width of a column. Short ones are all the same, so that they line up between groups.
+fn widest(texts: &[Arc<Galley>]) -> f32 {
+    texts.iter().map(|text| text.size().x).fold(40.0, f32::max)
+}
+
+fn table(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     Frame::new().inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
-        ui.spacing_mut().interact_size.y = 20.0;
-        Grid::new(id).num_columns(columns).spacing([24.0, 2.0]).show(ui, add);
+        ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+        add(ui);
     });
 }
 
-fn counts(ui: &mut Ui, id: &str, rows: &[Row]) {
-    table(ui, id, 3, |ui| {
-        for (label, value, note) in rows {
-            ui.scope(|ui| {
-                // The same in every group, so that the values line up.
-                ui.set_min_width(LABEL_WIDTH);
-                ui.label(RichText::new(*label).color(theme::MUTED));
-            });
-            ui.label(RichText::new(value).monospace());
-            ui.label(RichText::new(*note).small().color(theme::MUTED));
-            ui.end_row();
+/// Not a `Grid`: that takes row heights from the frame before, so wrapped text would overlap
+/// until it settles.
+fn row(ui: &mut Ui, cells: &[Cell]) {
+    let height = cells.iter().map(|(text, ..)| text.size().y).fold(ROW_HEIGHT, f32::max);
+    let size = vec2(ui.available_width(), height);
+    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+        for (index, (text, width, side)) in cells.iter().enumerate() {
+            let spare = (width - text.size().x).max(0.0);
+            let before = if *side == Align::Max { spare } else { 0.0 };
+            ui.add_space(before + if index > 0 { COLUMN_GAP } else { 0.0 });
+            ui.label(text.clone());
+            ui.add_space(spare - before);
+        }
+    });
+}
+
+fn counts(ui: &mut Ui, rows: &[Row]) {
+    table(ui, |ui| {
+        let full = ui.available_width();
+        let beside_label = full - LABEL_WIDTH - COLUMN_GAP;
+        let values = |width: f32| -> Vec<_> {
+            rows.iter()
+                .map(|(_, value, _)| lay_out(ui, value, TextStyle::Monospace, theme::FG, width))
+                .collect()
+        };
+        // A long word wraps, which leaves room for the notes. A count never does.
+        let room = beside_label - COLUMN_GAP - MIN_NOTE_WIDTH;
+        let mut texts = values(room);
+        let one_line = rows
+            .iter()
+            .zip(&texts)
+            .all(|((.., note), text)| note.is_empty() || text.rows.len() == 1);
+        let notes_beside = room >= MIN_VALUE_WIDTH && one_line;
+        if !notes_beside {
+            texts = values(beside_label);
+        }
+        let value_width = widest(&texts);
+        let note_width = if notes_beside { beside_label - value_width - COLUMN_GAP } else { full };
+
+        for ((label, _, note), value) in rows.iter().zip(texts) {
+            let label = lay_out(ui, label, TextStyle::Body, theme::MUTED, LABEL_WIDTH);
+            let mut cells =
+                vec![(label, LABEL_WIDTH, Align::Min), (value, value_width, Align::Min)];
+            if note.is_empty() {
+                row(ui, &cells);
+                continue;
+            }
+            let note = lay_out(ui, note, TextStyle::Small, theme::MUTED, note_width);
+            if notes_beside {
+                cells.push((note, note_width, Align::Min));
+                row(ui, &cells);
+            } else {
+                row(ui, &cells);
+                ui.label(note);
+                ui.add_space(4.0);
+            }
         }
     });
 }
@@ -206,16 +273,26 @@ fn frequencies(ui: &mut Ui, phrases: &[Phrase]) {
         });
         return;
     }
-    table(ui, "Frequencies", 3, |ui| {
-        for phrase in phrases {
-            let right = Layout::right_to_left(Align::Center);
-            ui.with_layout(right, |ui| ui.label(RichText::new(grouped(phrase.count)).monospace()));
-            ui.with_layout(right, |ui| {
-                let share = format!("{:.1}%", phrase.share * 100.0);
-                ui.label(RichText::new(share).monospace().color(theme::MUTED));
-            });
-            ui.add(Label::new(RichText::new(&phrase.text).monospace()));
-            ui.end_row();
+    table(ui, |ui| {
+        let mono = |text: &str, color, width| lay_out(ui, text, TextStyle::Monospace, color, width);
+        let counts: Vec<_> =
+            phrases.iter().map(|p| mono(&grouped(p.count), theme::FG, f32::INFINITY)).collect();
+        let shares: Vec<_> = phrases
+            .iter()
+            .map(|p| mono(&format!("{:.1}%", p.share * 100.0), theme::MUTED, f32::INFINITY))
+            .collect();
+        let (count_width, share_width) = (widest(&counts), widest(&shares));
+        let text_width = ui.available_width() - count_width - share_width - 2.0 * COLUMN_GAP;
+        let texts: Vec<_> = phrases.iter().map(|p| mono(&p.text, theme::FG, text_width)).collect();
+        for ((count, share), text) in counts.into_iter().zip(shares).zip(texts) {
+            row(
+                ui,
+                &[
+                    (count, count_width, Align::Max),
+                    (share, share_width, Align::Max),
+                    (text, text_width, Align::Min),
+                ],
+            );
         }
     });
 }

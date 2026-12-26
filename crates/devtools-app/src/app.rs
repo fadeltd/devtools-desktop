@@ -789,6 +789,46 @@ mod tests {
     }
 
     #[test]
+    fn statistics_fit_the_window_at_any_width() {
+        let long = "x".repeat(70);
+        // The panes are side by side down to 880, where they are narrowest, and then stacked.
+        for width in [1180.0, 1080.0, 1000.0, 880.0, 800.0, 420.0] {
+            // Tall enough not to scroll, so that nothing is behind the footer.
+            let mut harness = harness_sized(width, 3000.0);
+            open_tool(&mut harness, "word count");
+            click(&mut harness, "Three-word phrases");
+            type_into(&mut harness, "stats-input", &format!("{long} {long} {long} the end"));
+            wait_for(&mut harness, "33.3%");
+            for label in [
+                "As people count them: an emoji is one.",
+                "Ignoring case.",
+                "A final line break does not start a new one.",
+                "What files and most databases count.",
+                "xxx",
+            ] {
+                let mut found = 0;
+                for node in harness.query_all_by_label_contains(label) {
+                    let right = node.rect().right();
+                    assert!(right <= width, "{label:?} ends at {right} of {width}");
+                    found += 1;
+                }
+                assert!(found > 0, "{label:?} is missing at {width}");
+            }
+            let average = harness.get_by_label("43.2").rect();
+            assert!(average.height() < 20.0, "a count wraps at {width}: {average:?}");
+            let rects: Vec<_> =
+                harness.query_all_by_role(Role::Label).map(|node| node.rect()).collect();
+            assert!(rects.len() > 40, "only {} labels at {width}", rects.len());
+            for (index, a) in rects.iter().enumerate() {
+                for b in &rects[index + 1..] {
+                    let shared = a.intersect(*b);
+                    assert!(!shared.is_positive(), "{a:?} covers {b:?} at {width}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn converts_as_it_is_typed_and_back() {
         let mut harness = harness();
         open_tool(&mut harness, "yaml");
