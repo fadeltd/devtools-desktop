@@ -188,12 +188,19 @@ mod tests {
     }
 
     fn harness_sized(width: f32, height: f32) -> Harness<'static, Option<App>> {
-        let mut harness = Harness::builder().with_size(Vec2::new(width, height)).build_ui_state(
-            |ui, app: &mut Option<App>| {
-                app.get_or_insert_with(|| App::new(ui.ctx())).show(ui);
-            },
-            None,
-        );
+        harness_scaled(width, height, 1.0)
+    }
+
+    fn harness_scaled(width: f32, height: f32, scale: f32) -> Harness<'static, Option<App>> {
+        let mut harness = Harness::builder()
+            .with_size(Vec2::new(width, height))
+            .with_pixels_per_point(scale)
+            .build_ui_state(
+                |ui, app: &mut Option<App>| {
+                    app.get_or_insert_with(|| App::new(ui.ctx())).show(ui);
+                },
+                None,
+            );
         // As eframe does, so Japanese and emoji come from the system's fonts.
         harness
             .ctx
@@ -1114,5 +1121,129 @@ mod tests {
         type_into(&mut narrow, "json-input", "[1,2,3]");
         wait_for(&mut narrow, "[\n  1,\n  2,\n  3\n]");
         shot(&mut narrow, "narrow");
+    }
+
+    /// The windows in the Mac App Store screenshots, without their captions.
+    /// Run `scripts/app-store-screenshots.py`, which calls this and adds them.
+    #[test]
+    #[ignore = "writes images for the App Store"]
+    fn store_shots() {
+        /// SHA-256 of the made-up installer below.
+        const FILE_HASH: &str = "5c1e05aa70b7e6b07a616b80de6d8e01abe0d8d68628bbd39ffbb6eef47ef443";
+        /// HMAC-SHA-256 of the made-up webhook below.
+        const SIGNATURE: &str = "06894ab17f64bdb610c69b1c40e4e682fa6f6dec51665f21024f0640b0118d82";
+
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/app-store-raw");
+        std::fs::create_dir_all(&folder).unwrap();
+        // The harness leaves 8 points around the app, which the script crops.
+        let store = || {
+            let mut harness = harness_scaled(1016.0, 636.0, 2.25);
+            harness.ctx.set_os(egui::os::OperatingSystem::Mac);
+            harness.run_steps(2);
+            harness
+        };
+        // For results that have no label of their own to wait for.
+        let settle = |harness: &mut Harness<'static, Option<App>>| {
+            for _ in 0..60 {
+                std::thread::sleep(Duration::from_millis(10));
+                harness.step();
+            }
+        };
+        let shot = |harness: &mut Harness<'static, Option<App>>, name: &str| {
+            harness.event(egui::Event::PointerGone);
+            harness.run_steps(3);
+            harness.render().unwrap().save(folder.join(format!("{name}.png"))).unwrap();
+        };
+        let unfocus = |harness: &Harness<'static, Option<App>>| {
+            harness.ctx.memory_mut(|memory| {
+                if let Some(id) = memory.focused() {
+                    memory.surrender_focus(id);
+                }
+            });
+        };
+
+        let mut json = store();
+        type_into(
+            &mut json,
+            "json-input",
+            r#"{"order":"ord_7Qm2","id":9007199254740993,"customer":{"name":"Zoë Tanaka","email":"zoe@example.com"},"items":[{"sku":"KB-87","qty":1,"price":129.00},{"sku":"USB-C-2M","qty":2,"price":12.50}],"paid":true,"note":null}"#,
+        );
+        wait_for(&mut json, "Kept exactly here");
+        unfocus(&json);
+        shot(&mut json, "json");
+        json.key_press_modifiers(Modifiers::COMMAND, Key::K);
+        json.run_steps(2);
+        shot(&mut json, "palette");
+
+        let mut diff = store();
+        open_tool(&mut diff, "diff");
+        type_into(
+            &mut diff,
+            "diff-original",
+            "server:\n  host: localhost\n  port: 8080\n  timeout: 30\nlogging:\n  level: debug\n  format: text\n",
+        );
+        type_into(
+            &mut diff,
+            "diff-changed",
+            "server:\n  host: 0.0.0.0\n  port: 8080\n  timeout: 60\n  keep_alive: true\nlogging:\n  level: info\n",
+        );
+        wait_for(&mut diff, "~3");
+        unfocus(&diff);
+        shot(&mut diff, "diff");
+
+        let mut token = store();
+        open_tool(&mut token, "jwt");
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
+        let payload = format!(
+            r#"{{"iss":"https://auth.example.com","sub":"user-42","exp":{},"role":"editor"}}"#,
+            now.as_secs() + 2 * 3600 + 30
+        );
+        type_into(&mut token, "jwt-input", &jwt(&payload));
+        wait_for(&mut token, "Not expired");
+        unfocus(&token);
+        shot(&mut token, "jwt");
+
+        let mut hmac = store();
+        open_tool(&mut hmac, "sha256");
+        hmac.get_by_label("HMAC").click();
+        hmac.step();
+        type_into(&mut hmac, "hash-key", "example-webhook-key");
+        type_into(
+            &mut hmac,
+            "hash-input",
+            r#"{"event":"payment.paid","id":"evt_4821","amount":129900}"#,
+        );
+        type_into(&mut hmac, "hash-expected", SIGNATURE);
+        wait_for(&mut hmac, "Matches SHA-256");
+        unfocus(&hmac);
+        shot(&mut hmac, "hmac");
+
+        let file: Vec<u8> =
+            (0..4_404_019_u32).map(|n| (n.wrapping_mul(2_654_435_761) >> 13) as u8).collect();
+        let mut hash = store();
+        open_tool(&mut hash, "sha256");
+        drop_files(&mut hash, &[("installer-2.4.1.dmg", &file)]);
+        type_into(&mut hash, "hash-expected", FILE_HASH);
+        wait_for(&mut hash, "Matches SHA-256");
+        unfocus(&hash);
+        shot(&mut hash, "hash");
+
+        let mut base64 = store();
+        open_tool(&mut base64, "base64");
+        type_into(
+            &mut base64,
+            "base64-input",
+            "Hello from DevTools 👋\n\nText, emoji and accents like é and ü\nsurvive the round trip.\n",
+        );
+        settle(&mut base64);
+        unfocus(&base64);
+        shot(&mut base64, "base64");
+
+        let mut url = store();
+        open_tool(&mut url, "url encoder");
+        type_into(&mut url, "url-input", "coffee & cake near Café Zoë, open now? 50% off");
+        settle(&mut url);
+        unfocus(&url);
+        shot(&mut url, "url");
     }
 }
