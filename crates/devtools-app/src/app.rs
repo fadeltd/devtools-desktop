@@ -935,7 +935,7 @@ mod tests {
         let lines = "item 10 of the list, in no order\nitem 9\n\nÉcole\n".repeat(20_000_000 / 48);
         for (tool, id, text, done) in [
             ("yaml", "convert-input", &big, "This is already JSON"),
-            ("dedupe", "list-input", &lines, " lines"),
+            ("dedupe", "list-input", &lines, " → "),
             ("word count", "stats-input", &lines, "Most frequent words"),
         ] {
             let mut harness = self::harness();
@@ -945,7 +945,7 @@ mod tests {
             if tool == "yaml" {
                 time("20 MB, JSON to YAML", &mut || {
                     harness.get_all_by_label("YAML").last().unwrap().click();
-                    wait_for(&mut harness, "JavaScript rounds");
+                    wait_for(&mut harness, "- id: 1234");
                 });
                 time("20 MB, YAML to JSON", &mut || {
                     harness.get_by_label("Swap").click();
