@@ -4,6 +4,13 @@ An offline developer toolbox for macOS, Windows and Linux, written in Rust. It i
 
 **Nothing you paste leaves your machine.** The app makes no network requests: no telemetry, no update checks. It writes nothing to disk except files you choose to save. (macOS keeps its own cache of the app's compiled graphics code, as it does for every app. It contains nothing you typed.)
 
+![The JSON Formatter, with a compact order on the left and the same order formatted on the right](docs/app-store/01-json.png)
+
+| | |
+|---|---|
+| ![The Diff Checker, with changed words highlighted in red and green](docs/app-store/02-diff.png) | ![The JWT Decoder, showing a token's header, payload and expiry](docs/app-store/03-jwt.png) |
+| ![Hash / HMAC, showing that a file matches a pasted SHA-256 checksum](docs/app-store/05-hash.png) | ![The command palette, listing every tool](docs/app-store/08-palette.png) |
+
 ## Tools
 
 - **JSON Formatter:** pretty-print, minify, sort keys and validate, with the line and column of any error. Only whitespace changes, so `1e5`, `1.0` and 20-digit integers come out exactly as they went in. It tells you which integers JavaScript would get wrong.
@@ -51,6 +58,17 @@ The code is two crates. `crates/devtools-core` holds the engines: pure functions
 2. Push a tag such as `v0.1.0`. The Release workflow tests, builds and signs everything, then publishes the release once all platforms have succeeded.
 
 To try the packages first, run the Release workflow by hand from the Actions tab. That builds them unsigned and publishes nothing.
+
+### Mac App Store screenshots
+
+The screenshots in [docs/app-store](docs/app-store) are 2880 × 1800, numbered in upload order. To draw them again from the current code, on a Mac with Python 3:
+
+```sh
+python3 -m pip install Pillow
+python3 scripts/app-store-screenshots.py
+```
+
+This replaces the images. Pass a folder to write them somewhere else. The captions are in the script, and the sample data is in the `store_shots` test in `crates/devtools-app/src/app.rs`.
 
 ### Signing for macOS
 

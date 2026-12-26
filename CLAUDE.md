@@ -11,6 +11,7 @@ An offline desktop developer toolbox in Rust, the companion to devtools.fadeltd.
 | `cargo clippy --workspace --all-targets -- -D warnings` | Lint |
 | `cargo deny check` | Licences, advisories and banned network crates |
 | `cargo test -p devtools-app screenshots -- --ignored` | Draw every tool into `target/screenshots` |
+| `python3 scripts/app-store-screenshots.py [folder]` | Draw the Mac App Store screenshots into `docs/app-store`; needs Pillow |
 | `cargo test --release -p devtools-app timings -- --ignored --nocapture` | Time large inputs |
 | `scripts/package-macos.sh` | Build the disk image; needs `cargo-about` and `cargo-packager` |
 
