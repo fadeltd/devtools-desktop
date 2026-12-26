@@ -1,0 +1,459 @@
+//! The window: sidebar, current tool, footer, palette and file drops.
+
+use eframe::egui::{
+    self, Align, Button, CentralPanel, Color32, Context, Frame, Id, Key, KeyboardShortcut, LayerId,
+    Layout, Margin, Modifiers, Order, Panel, RichText, Ui, Vec2,
+};
+
+use crate::palette::Palette;
+use crate::registry::{TOOLS, Tool};
+use crate::{files, notice, theme};
+
+const PALETTE_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::K);
+/// Below this width, the palette button replaces the sidebar.
+const HIDE_SIDEBAR_BELOW: f32 = 720.0;
+
+pub struct App {
+    tools: Vec<Box<dyn Tool>>,
+    current: usize,
+    palette: Palette,
+}
+
+impl App {
+    pub fn new(ctx: &Context) -> Self {
+        theme::apply(ctx);
+        Self {
+            tools: TOOLS.iter().map(|tool| (tool.create)()).collect(),
+            current: 0,
+            palette: Palette::default(),
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        if ctx.input_mut(|input| input.consume_shortcut(&PALETTE_SHORTCUT)) {
+            self.palette.toggle();
+        }
+        self.accept_drops(&ctx);
+
+        if ui.available_width() < HIDE_SIDEBAR_BELOW {
+            self.top_bar(ui);
+        } else {
+            self.sidebar(ui);
+        }
+        footer(ui);
+        CentralPanel::default()
+            .frame(Frame::new().fill(theme::BG))
+            .show(ui, |ui| self.tools[self.current].ui(ui));
+
+        if let Some(chosen) = self.palette.show(&ctx) {
+            self.current = chosen;
+        }
+        drop_hint(&ctx, TOOLS[self.current].title);
+    }
+
+    fn sidebar(&mut self, ui: &mut Ui) {
+        Panel::left("sidebar")
+            .exact_size(208.0)
+            .resizable(false)
+            .frame(Frame::new().fill(theme::SURFACE).inner_margin(Margin::same(8)))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(4.0);
+                    ui.heading("DevTools");
+                });
+                ui.add_space(6.0);
+                self.palette_button(ui, "Go to a tool");
+                ui.add_space(8.0);
+                for (index, tool) in TOOLS.iter().enumerate() {
+                    let current = index == self.current;
+                    let color = if current { theme::FG } else { theme::MUTED };
+                    let button = Button::selectable(
+                        current,
+                        (RichText::new(tool.title).color(color), egui::Atom::grow()),
+                    )
+                    .fill(if current { theme::SURFACE_2 } else { theme::SURFACE })
+                    .min_size(Vec2::new(ui.available_width(), theme::CONTROL_HEIGHT));
+                    let response = ui.add(button);
+                    if current {
+                        let mut tick = response.rect;
+                        tick.set_width(2.0);
+                        ui.painter().rect_filled(tick, 0.0, theme::ACCENT);
+                    }
+                    if response.clicked() {
+                        self.current = index;
+                    }
+                }
+            });
+    }
+
+    fn top_bar(&mut self, ui: &mut Ui) {
+        Panel::top("top-bar")
+            .frame(Frame::new().fill(theme::SURFACE).inner_margin(Margin::same(8)))
+            .show(ui, |ui| self.palette_button(ui, TOOLS[self.current].title));
+    }
+
+    fn palette_button(&mut self, ui: &mut Ui, label: &str) {
+        let shortcut =
+            RichText::new(ui.ctx().format_shortcut(&PALETTE_SHORTCUT)).small().color(theme::MUTED);
+        let button = Button::new((RichText::new(label), egui::Atom::grow(), shortcut))
+            .min_size(Vec2::new(ui.available_width(), theme::CONTROL_HEIGHT));
+        if ui.add(button).clicked() {
+            self.palette.toggle();
+        }
+    }
+
+    fn accept_drops(&mut self, ctx: &Context) {
+        let dropped = ctx.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
+        let mut opened = Vec::new();
+        for file in dropped {
+            match files::read(file.path()) {
+                Ok(file) => opened.push(file),
+                Err(error) => notice::error(ctx, error),
+            }
+        }
+        if !opened.is_empty() {
+            self.tools[self.current].accept_files(ctx, opened);
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.show(ui);
+    }
+}
+
+fn footer(ui: &mut Ui) {
+    Panel::bottom("footer")
+        .exact_size(28.0)
+        .frame(Frame::new().fill(theme::SURFACE).inner_margin(Margin::symmetric(12, 0)))
+        .show(ui, |ui| {
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.label(RichText::new("Offline · Nothing saved").small().color(theme::MUTED));
+                if let Some(notice) = notice::current(ui.ctx()) {
+                    let color = if notice.is_error { theme::DEL } else { theme::FG };
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.add(
+                            egui::Label::new(RichText::new(notice.text).color(color)).truncate(),
+                        );
+                    });
+                }
+            });
+        });
+}
+
+/// Dim the window while a file hovers over it.
+fn drop_hint(ctx: &Context, tool: &str) {
+    if ctx.input(|input| input.raw.hovered_files.is_empty()) {
+        return;
+    }
+    let area = ctx.content_rect();
+    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("drop-hint")));
+    painter.rect_filled(area, 0.0, Color32::from_rgba_unmultiplied(10, 10, 12, 191));
+    painter.text(
+        area.center(),
+        egui::Align2::CENTER_CENTER,
+        format!("Drop to open in {tool}"),
+        theme::semibold(16.0),
+        theme::FG,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::{NodeT, Queryable};
+
+    use super::*;
+
+    #[derive(Debug)]
+    struct Dropped(PathBuf);
+
+    impl egui::DroppedFile for Dropped {
+        fn path(&self) -> &Path {
+            &self.0
+        }
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            std::fs::read(&self.0).map_err(|e| e.to_string())
+        }
+    }
+
+    fn harness_sized(width: f32, height: f32) -> Harness<'static, Option<App>> {
+        let mut harness = Harness::builder().with_size(Vec2::new(width, height)).build_ui_state(
+            |ui, app: &mut Option<App>| {
+                app.get_or_insert_with(|| App::new(ui.ctx())).show(ui);
+            },
+            None,
+        );
+        // As eframe does, so Japanese and emoji come from the system's fonts.
+        harness
+            .ctx
+            .add_font_provider(Arc::new(egui_system_font_provider::SystemFontProvider::new()));
+        // Fonts set during the first frame apply from the next one.
+        harness.run_steps(2);
+        harness
+    }
+
+    fn harness() -> Harness<'static, Option<App>> {
+        harness_sized(1180.0, 760.0)
+    }
+
+    fn shows(harness: &Harness<'static, Option<App>>, text: &str) -> bool {
+        harness.query_all_by_label_contains(text).next().is_some()
+            || harness.query_all_by_value(text).next().is_some()
+    }
+
+    /// Step until some text is on screen; engines answer from another thread.
+    fn wait_for(harness: &mut Harness<'static, Option<App>>, text: &str) {
+        let start = Instant::now();
+        while !shows(harness, text) {
+            assert!(start.elapsed() < Duration::from_secs(20), "never showed {text:?}");
+            std::thread::sleep(Duration::from_millis(5));
+            harness.step();
+        }
+        harness.step();
+    }
+
+    fn type_into(harness: &mut Harness<'static, Option<App>>, id: &'static str, text: &str) {
+        harness.ctx.memory_mut(|memory| memory.request_focus(Id::unique(id)));
+        harness.step();
+        harness.event(egui::Event::Paste(text.into()));
+        harness.step();
+    }
+
+    fn drop_files(harness: &mut Harness<'static, Option<App>>, files: &[(&str, &[u8])]) {
+        let folder = std::env::temp_dir().join(format!(
+            "devtools-drop-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&folder).unwrap();
+        for (name, bytes) in files {
+            let path = folder.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            harness.input_mut().dropped_files.push(Arc::new(Dropped(path)));
+        }
+        harness.step();
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    fn open_tool(harness: &mut Harness<'static, Option<App>>, query: &str) {
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::K);
+        harness.step();
+        harness.step();
+        harness.event(egui::Event::Text(query.into()));
+        harness.step();
+        harness.key_press(Key::Enter);
+        harness.run_steps(2);
+    }
+
+    #[test]
+    fn formats_json_as_it_is_typed_and_explains_errors() {
+        let mut harness = harness();
+        type_into(&mut harness, "json-input", r#"{"b":1,"a":[]}"#);
+        wait_for(&mut harness, "{\n  \"b\": 1,\n  \"a\": []\n}");
+        harness.get_by_label("Sort keys").click();
+        harness.step();
+        wait_for(&mut harness, "{\n  \"a\": [],\n  \"b\": 1\n}");
+        type_into(&mut harness, "json-input", "x");
+        wait_for(&mut harness, "Line 1, column 15");
+    }
+
+    #[test]
+    fn the_palette_works_from_the_keyboard_alone() {
+        let mut harness = harness();
+        open_tool(&mut harness, "compare");
+        harness.get_by_label("Swap sides");
+        // Down once from the top of the full list.
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::K);
+        harness.run_steps(2);
+        harness.key_press(Key::ArrowUp);
+        harness.step();
+        harness.key_press(Key::Enter);
+        harness.run_steps(2);
+        harness.get_by_label("URL-safe");
+        // Escape closes it and changes nothing.
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::K);
+        harness.run_steps(2);
+        harness.key_press(Key::Escape);
+        harness.run_steps(2);
+        assert!(!shows(&harness, "Compare two texts"));
+        harness.get_by_label("URL-safe");
+    }
+
+    #[test]
+    fn a_dropped_binary_file_is_encoded_byte_for_byte() {
+        let mut harness = harness();
+        open_tool(&mut harness, "base64");
+        drop_files(&mut harness, &[("pixel.bin", b"\xfb\xff\r\n")]);
+        wait_for(&mut harness, "+/8NCg==");
+        harness.get_by_label("pixel.bin");
+    }
+
+    #[test]
+    fn a_file_that_is_not_text_leaves_the_input_alone() {
+        let mut harness = harness();
+        type_into(&mut harness, "json-input", "[1]");
+        wait_for(&mut harness, "[\n  1\n]");
+        drop_files(&mut harness, &[("photo.png", b"\x89PNG\r\n")]);
+        wait_for(&mut harness, "photo.png is not UTF-8 text");
+        assert!(shows(&harness, "[1]"));
+    }
+
+    #[test]
+    fn two_dropped_files_become_the_two_sides_of_a_diff() {
+        let mut harness = harness();
+        open_tool(&mut harness, "diff");
+        drop_files(&mut harness, &[("a.txt", b"one\r\ntwo\r\n"), ("b.txt", b"one\n2\n")]);
+        wait_for(&mut harness, "~1");
+        wait_for(&mut harness, "The line endings differ too");
+    }
+
+    #[test]
+    fn swapping_base64_carries_the_result_over() {
+        let mut harness = harness();
+        open_tool(&mut harness, "base64");
+        type_into(&mut harness, "base64-input", "héllo");
+        wait_for(&mut harness, "aMOpbGxv");
+        harness.get_by_label("Swap").click();
+        harness.step();
+        wait_for(&mut harness, "héllo");
+        type_into(&mut harness, "base64-input", "$");
+        wait_for(&mut harness, "Unexpected character '$'");
+    }
+
+    #[test]
+    fn a_large_paste_goes_to_the_viewer_with_every_character() {
+        let mut harness = harness();
+        let one_line = format!("[\"{}\"]", "x".repeat(3 * 1024 * 1024));
+        type_into(&mut harness, "json-input", &one_line);
+        wait_for(&mut harness, "Large text, read-only");
+        wait_for(&mut harness, "more characters, included when you copy or save");
+        while harness.get_by_label("Copy").accesskit_node().is_disabled() {
+            std::thread::sleep(Duration::from_millis(5));
+            harness.step();
+        }
+        harness.get_by_label("Copy").click();
+        harness.step();
+        let copied = harness.output().platform_output.commands.iter().find_map(|c| match c {
+            egui::OutputCommand::CopyText(text) => Some(text.len()),
+            _ => None,
+        });
+        // Two line breaks and one level of indentation.
+        assert_eq!(copied, Some(one_line.len() + 4));
+    }
+
+    #[test]
+    fn the_diff_result_gets_about_half_the_window() {
+        let mut harness = harness();
+        open_tool(&mut harness, "diff");
+        type_into(&mut harness, "diff-original", "a\n");
+        type_into(&mut harness, "diff-changed", "b\n");
+        wait_for(&mut harness, "~1");
+        let top = harness.get_by_label("Difference").rect().top();
+        assert!((250.0..450.0).contains(&top), "the result starts at {top} of 760");
+    }
+
+    /// `cargo test --release -p devtools-app timings -- --ignored --nocapture`
+    #[test]
+    #[ignore = "prints timings; only meaningful in release builds"]
+    fn timings() {
+        let time = |label: &str, work: &mut dyn FnMut()| {
+            let start = Instant::now();
+            work();
+            println!("{label}: {:.1?}", start.elapsed());
+        };
+        let record = r#"{"id":12345678901234567890,"name":"é item","tags":["a","b"],"ok":true},"#;
+        let json = |bytes: usize| {
+            let body = record.repeat(bytes / record.len());
+            format!("[{}]", body.trim_end_matches(','))
+        };
+
+        for (label, text) in [
+            ("250 KB on one line", json(250_000)),
+            ("250 KB on many lines", json(250_000).replace("},", "},\n")),
+        ] {
+            let mut harness = harness();
+            time(&format!("{label}: paste"), &mut || {
+                type_into(&mut harness, "json-input", &text);
+            });
+            time(&format!("{label}: formatted"), &mut || {
+                wait_for(&mut harness, "Kept exactly here");
+            });
+            time(&format!("{label}: idle frame"), &mut || harness.step());
+            time(&format!("{label}: typed character"), &mut || {
+                harness.event(egui::Event::Text(" ".into()));
+                harness.step();
+            });
+        }
+
+        let mut harness = harness();
+        let big = json(20_000_000);
+        time("20 MB: paste", &mut || type_into(&mut harness, "json-input", &big));
+        time("20 MB: formatted", &mut || wait_for(&mut harness, "Kept exactly here"));
+        time("20 MB: idle frame", &mut || harness.step());
+    }
+
+    /// `cargo test -p devtools-app screenshots -- --ignored` draws each tool
+    /// into `target/screenshots`. Needs a GPU.
+    #[test]
+    #[ignore = "writes images for a person to look at"]
+    fn screenshots() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/screenshots");
+        std::fs::create_dir_all(&folder).unwrap();
+        let shot = |harness: &mut Harness<'static, Option<App>>, name: &str| {
+            harness.run_steps(2);
+            harness.render().unwrap().save(folder.join(format!("{name}.png"))).unwrap();
+        };
+
+        let mut json = harness();
+        type_into(
+            &mut json,
+            "json-input",
+            "{\"name\":\"日本語 😀 émoji\",\"id\":12345678901234567890,\"tags\":[\"a\",\"b\"],\"nested\":{\"ok\":true,\"none\":null}}",
+        );
+        wait_for(&mut json, "Kept exactly here");
+        shot(&mut json, "json");
+        type_into(&mut json, "json-input", " oops");
+        wait_for(&mut json, "Unexpected content");
+        shot(&mut json, "json-error");
+        json.key_press_modifiers(Modifiers::COMMAND, Key::K);
+        shot(&mut json, "palette");
+
+        let mut diff = harness();
+        open_tool(&mut diff, "diff");
+        shot(&mut diff, "diff-empty");
+        type_into(
+            &mut diff,
+            "diff-original",
+            "fn main() {\n    let greeting = \"hello\";\n    println!(\"{greeting}\");\n}\n",
+        );
+        type_into(
+            &mut diff,
+            "diff-changed",
+            "fn main() {\n    let greeting = \"こんにちは\";\n    println!(\"{greeting}\");\n    done();\n}\n",
+        );
+        wait_for(&mut diff, "+1 ~1");
+        shot(&mut diff, "diff");
+
+        let mut base64 = harness();
+        open_tool(&mut base64, "base64");
+        type_into(&mut base64, "base64-input", "//4AAQ==");
+        base64.get_by_label("Decode").click();
+        base64.step();
+        wait_for(&mut base64, "Save as file");
+        shot(&mut base64, "base64-binary");
+
+        let mut narrow = harness_sized(460.0, 700.0);
+        type_into(&mut narrow, "json-input", "[1,2,3]");
+        wait_for(&mut narrow, "[\n  1,\n  2,\n  3\n]");
+        shot(&mut narrow, "narrow");
+    }
+}

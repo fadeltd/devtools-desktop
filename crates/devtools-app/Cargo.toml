@@ -21,3 +21,7 @@ devtools-core = { path = "../devtools-core" }
 # `persistence` stays off: the app writes nothing to disk on its own.
 eframe = "0.38.1"
 rfd = "0.18"
+
+[dev-dependencies]
+egui_kittest = { version = "0.38.1", features = ["wgpu"] }
+egui_system_font_provider = "0.38.1"

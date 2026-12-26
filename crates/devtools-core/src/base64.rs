@@ -38,6 +38,7 @@ pub fn encode(bytes: &[u8], options: &EncodeOptions) -> String {
 
 /// Decode either alphabet, padded or not, ignoring whitespace.
 pub fn decode(input: &str) -> Result<Vec<u8>, ToolError> {
+    let input = input.strip_prefix('\u{feff}').unwrap_or(input);
     let invalid = |message: String, offset: usize| {
         ToolError::new(ErrorKind::Invalid, message).at(Position::at(input, offset))
     };
@@ -46,7 +47,7 @@ pub fn decode(input: &str) -> Result<Vec<u8>, ToolError> {
     // The first character that belongs to only one of the two alphabets.
     let mut alphabet_mark = None;
     for (offset, c) in input.char_indices() {
-        if c.is_whitespace() || c == '\u{feff}' {
+        if c.is_whitespace() {
             continue;
         }
         if c == '=' && padding < 2 && !data.is_empty() {
@@ -162,6 +163,7 @@ mod tests {
     fn reports_a_bad_character_where_it_was_pasted() {
         assert_eq!(error_at("Zm9v\r\nab$d"), (2, 3));
         assert_eq!(error_at("Zm9vé"), (1, 5));
+        assert_eq!(error_at("\u{feff}Zm9v$"), (1, 5));
         assert!(decode("ab$d").unwrap_err().message.contains('$'));
     }
 

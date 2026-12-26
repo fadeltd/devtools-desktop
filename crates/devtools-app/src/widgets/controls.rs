@@ -1,0 +1,143 @@
+//! Buttons, headers and the two-pane layout shared by every tool.
+
+use eframe::egui::{
+    self, Align, Button, Color32, Frame, Layout, Margin, Panel, Rect, RichText, Stroke, Ui,
+    UiBuilder, Vec2,
+};
+
+use crate::{files, notice, theme};
+
+/// Below this width, two panes sit on top of each other.
+const STACK_BELOW: f32 = 640.0;
+
+/// A row of controls across the top of a tool.
+pub fn toolbar(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui)) {
+    Panel::top(egui::Id::unique(id))
+        .frame(Frame::new().fill(theme::BG).inner_margin(Margin::symmetric(12, 8)))
+        .show(ui, |ui| ui.horizontal_wrapped(add));
+}
+
+/// A pane's title bar, with actions on the right.
+pub fn header(ui: &mut Ui, title: &str, note: &str, actions: impl FnOnce(&mut Ui)) {
+    let size = Vec2::new(ui.available_width(), 36.0);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, theme::SURFACE);
+    ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, theme::HAIRLINE);
+    let inner = rect.shrink2(Vec2::new(8.0, 0.0));
+    ui.scope_builder(
+        UiBuilder::new().max_rect(inner).layout(Layout::right_to_left(Align::Center)),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            actions(ui);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.label(RichText::new(title).color(theme::MUTED));
+                ui.add(
+                    egui::Label::new(RichText::new(note).small().color(theme::MUTED)).truncate(),
+                );
+            });
+        },
+    );
+}
+
+/// A borderless button for headers.
+pub fn action(ui: &mut Ui, label: &str, enabled: bool) -> bool {
+    let button = Button::new(RichText::new(label).color(theme::FG)).frame_when_inactive(false);
+    ui.add_enabled(enabled, button).clicked()
+}
+
+/// One choice out of a few. Returns whether it changed.
+pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, &str)]) -> bool {
+    let before = *value;
+    Frame::new().stroke(theme::HAIRLINE).corner_radius(theme::CONTROL_RADIUS).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.horizontal(|ui| {
+            for (option, label) in options {
+                let selected = *value == *option;
+                let text =
+                    RichText::new(*label).color(if selected { theme::FG } else { theme::MUTED });
+                let mut button = Button::selectable(selected, text);
+                if selected {
+                    button = button
+                        .fill(theme::SURFACE_2)
+                        .stroke(Stroke::new(1.0, theme::BORDER_STRONG));
+                }
+                if ui.add(button).clicked() {
+                    *value = *option;
+                }
+            }
+        });
+    });
+    *value != before
+}
+
+/// Two equal panes, side by side or stacked. `add` runs with 0, then 1.
+pub fn split(ui: &mut Ui, mut add: impl FnMut(&mut Ui, usize)) {
+    let area = ui.available_rect_before_wrap();
+    let (first, second) = if area.width() < STACK_BELOW {
+        area.split_top_bottom_at_fraction(0.5)
+    } else {
+        area.split_left_right_at_fraction(0.5)
+    };
+    for (index, rect) in [first, second].into_iter().enumerate() {
+        ui.scope_builder(UiBuilder::new().id_salt(index).max_rect(rect), |ui| {
+            ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+            ui.spacing_mut().item_spacing.y = 0.0;
+            add(ui, index);
+        });
+    }
+    if area.width() < STACK_BELOW {
+        ui.painter().hline(area.x_range(), second.top() + 0.5, theme::HAIRLINE);
+    } else {
+        ui.painter().vline(second.left() + 0.5, area.y_range(), theme::HAIRLINE);
+    }
+    ui.allocate_rect(area, egui::Sense::hover());
+}
+
+/// A centred line in place of content.
+pub fn placeholder(ui: &mut Ui, text: &str) {
+    ui.centered_and_justified(|ui| ui.label(RichText::new(text).color(theme::MUTED)));
+}
+
+/// A coloured strip for something worth knowing about a result.
+pub fn strip(ui: &mut Ui, color: Color32, text: &str) {
+    Frame::new().fill(theme::SURFACE).inner_margin(Margin::symmetric(12, 6)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(RichText::new(text).color(color));
+    });
+}
+
+/// The keyboard focus ring around a pane.
+pub fn focus_ring(ui: &Ui, rect: Rect) {
+    ui.painter().rect_stroke(rect, 0.0, Stroke::new(2.0, theme::ACCENT), egui::StrokeKind::Inside);
+}
+
+pub fn copy(ctx: &egui::Context, text: &str) {
+    ctx.copy_text(text.to_owned());
+    notice::info(ctx, "Copied");
+}
+
+pub fn paste(ctx: &egui::Context) -> Option<String> {
+    match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get_text()) {
+        Ok(text) => Some(text),
+        Err(_) => {
+            notice::error(ctx, "There is no text on the clipboard");
+            None
+        }
+    }
+}
+
+/// Ask for a file and read it.
+pub fn open(ctx: &egui::Context) -> Option<files::OpenedFile> {
+    let path = rfd::FileDialog::new().pick_file()?;
+    files::read(&path).map_err(|error| notice::error(ctx, error)).ok()
+}
+
+/// Ask where to save. Nothing reaches the disk any other way.
+pub fn save(ctx: &egui::Context, name: &str, bytes: &[u8]) {
+    let Some(path) = rfd::FileDialog::new().set_file_name(name).save_file() else { return };
+    match std::fs::write(&path, bytes) {
+        Ok(()) => notice::info(ctx, "Saved"),
+        Err(error) => notice::error(ctx, format!("Could not save the file: {error}")),
+    }
+}

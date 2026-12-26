@@ -1,0 +1,41 @@
+//! The one list of tools. It drives the sidebar and the command palette.
+
+use eframe::egui::{Context, Ui};
+
+use crate::files::OpenedFile;
+use crate::tools::{base64::Base64Tool, diff::DiffTool, json::JsonTool};
+
+pub trait Tool {
+    fn ui(&mut self, ui: &mut Ui);
+    /// Files dropped on the window, at least one.
+    fn accept_files(&mut self, ctx: &Context, files: Vec<OpenedFile>);
+}
+
+pub struct ToolDef {
+    pub title: &'static str,
+    pub blurb: &'static str,
+    /// Lowercase, for the palette.
+    pub keywords: &'static [&'static str],
+    pub create: fn() -> Box<dyn Tool>,
+}
+
+pub const TOOLS: &[ToolDef] = &[
+    ToolDef {
+        title: "JSON Formatter",
+        blurb: "Pretty-print, minify, sort keys and validate",
+        keywords: &["beautify", "pretty", "minify", "validate", "check", "lint"],
+        create: || Box::new(JsonTool::default()),
+    },
+    ToolDef {
+        title: "Diff Checker",
+        blurb: "Compare two texts line by line",
+        keywords: &["compare", "changes", "difference", "patch", "text"],
+        create: || Box::new(DiffTool::default()),
+    },
+    ToolDef {
+        title: "Base64",
+        blurb: "Encode and decode text and files",
+        keywords: &["b64", "base64url", "encode", "decode", "url safe", "binary"],
+        create: || Box::new(Base64Tool::default()),
+    },
+];
