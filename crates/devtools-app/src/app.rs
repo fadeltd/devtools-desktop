@@ -931,6 +931,30 @@ mod tests {
         time("20 MB: paste", &mut || type_into(&mut harness, "json-input", &big));
         time("20 MB: formatted", &mut || wait_for(&mut harness, "Kept exactly here"));
         time("20 MB: idle frame", &mut || harness.step());
+
+        let lines = "item 10 of the list, in no order\nitem 9\n\nÉcole\n".repeat(20_000_000 / 48);
+        for (tool, id, text, done) in [
+            ("yaml", "convert-input", &big, "This is already JSON"),
+            ("dedupe", "list-input", &lines, " lines"),
+            ("word count", "stats-input", &lines, "Most frequent words"),
+        ] {
+            let mut harness = self::harness();
+            open_tool(&mut harness, tool);
+            time(&format!("20 MB, {tool}: paste"), &mut || type_into(&mut harness, id, text));
+            time(&format!("20 MB, {tool}: done"), &mut || wait_for(&mut harness, done));
+            if tool == "yaml" {
+                time("20 MB, JSON to YAML", &mut || {
+                    harness.get_all_by_label("YAML").last().unwrap().click();
+                    wait_for(&mut harness, "JavaScript rounds");
+                });
+                time("20 MB, YAML to JSON", &mut || {
+                    harness.get_by_label("Swap").click();
+                    harness.run_steps(2);
+                    wait_for(&mut harness, "JavaScript rounds");
+                });
+            }
+            time(&format!("20 MB, {tool}: idle frame"), &mut || harness.step());
+        }
     }
 
     /// `cargo test -p devtools-app screenshots -- --ignored` draws each tool

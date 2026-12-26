@@ -7,12 +7,15 @@ use crate::files::{self, OpenedFile};
 use crate::job::Job;
 use crate::registry::Tool;
 use crate::widgets::controls::{
-    dropdown, input_header, labelled_segments, output_header, placeholder, segmented, split,
-    strips, toolbar,
+    input_header, labelled_segments, menu, output_header, placeholder, segmented, split, strips,
+    toolbar,
 };
 use crate::widgets::error_view::{Excerpt, error_view, excerpt};
 use crate::widgets::text_pane::TextPane;
 use crate::{notice, theme};
+
+/// A menu lays out all of its items while it is open.
+const MAX_LISTED_DOCUMENTS: usize = 1000;
 
 pub struct ConvertTool {
     /// `None` to detect it.
@@ -144,16 +147,7 @@ impl ConvertTool {
         let documents = self.job.result().map_or(0, |conversion| conversion.documents);
         if documents > 1 {
             ui.add_space(6.0);
-            let names: Vec<String> =
-                (1..=documents).map(|n| format!("{n} of {documents}")).collect();
-            let mut choices = vec![(None, "All")];
-            choices.extend(names.iter().enumerate().map(|(i, name)| (Some(i), name.as_str())));
-            // While typing, a document can be gone for a moment.
-            let mut document = self.document.filter(|document| *document < documents);
-            if dropdown(ui, "Document", &mut document, &choices) {
-                self.document = document;
-                changed = true;
-            }
+            changed |= pick_document(ui, &mut self.document, documents);
         }
         if changed {
             self.run(&ctx);
@@ -220,6 +214,23 @@ impl ConvertTool {
             None => placeholder(ui, "The converted text appears here"),
         }
     }
+}
+
+fn pick_document(ui: &mut Ui, picked: &mut Option<usize>, documents: usize) -> bool {
+    let before = *picked;
+    let name = |index: usize| format!("{} of {documents}", index + 1);
+    // While typing, a document can be gone for a moment.
+    let shown = picked.filter(|index| *index < documents).map_or("All".into(), name);
+    menu(ui, "Document", &shown, |ui| {
+        ui.selectable_value(picked, None, "All");
+        for index in 0..documents.min(MAX_LISTED_DOCUMENTS) {
+            ui.selectable_value(picked, Some(index), name(index));
+        }
+        if documents > MAX_LISTED_DOCUMENTS {
+            ui.label(format!("Only the first {MAX_LISTED_DOCUMENTS} are listed"));
+        }
+    });
+    *picked != before
 }
 
 impl Tool for ConvertTool {

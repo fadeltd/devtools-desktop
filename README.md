@@ -12,6 +12,9 @@ An offline developer toolbox for macOS, Windows and Linux, written in Rust. It i
 - **JWT Decoder:** the header, the payload and the registered claims with readable dates, and whether the token has expired. It accepts a whole `Authorization` header, and warns about unsigned tokens and times in milliseconds. It does not verify signatures.
 - **URL Encoder:** percent-encode and decode a component, a full URL or form data, exactly as `encodeURIComponent`, `encodeURI` and `URLSearchParams` do. It shows where a bad escape is, and warns about text that is encoded twice.
 - **Hash / HMAC:** MD5, SHA-1, SHA-256, SHA-384 and SHA-512 of text or of any file, with or without a key. Paste a hash you expect, and it says which one matches. It points out the line break at the end that `echo` adds.
+- **YAML / TOML / JSON:** convert between any two of them. It works out the input format, points at every error, and resolves YAML anchors and merge keys. Numbers keep all their digits. It says what a conversion drops, such as comments, and quotes text such as `no` and `0755` that older YAML parsers misread.
+- **List Tools:** sort lines (`item9` before `item10`), remove or count duplicates, trim, and turn Windows line endings into `\n`. A final line break never becomes a blank line.
+- **Text Stats:** characters, words, sentences, lines, bytes and reading time, and the most frequent words or phrases. It counts an emoji as one character, and finds words in Chinese, Japanese and Thai.
 
 Tools that handle secrets, JWT Decoder and HMAC, are marked **Not saved** and have no Save button. **Clear** also removes the undo history, so nothing can bring the secret back.
 

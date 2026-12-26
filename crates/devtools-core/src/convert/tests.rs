@@ -511,6 +511,10 @@ fn lists_only_the_first_of_many_problems() {
     let errors = errors(&input, Json, Toml);
     assert_eq!(errors.len(), 21);
     assert_eq!(errors[20].message, "There are 80 more problems");
+    // Finding a position takes a walk through the text. Doing that for each of
+    // these would take minutes.
+    let input = "a: 1\n".repeat(200_000);
+    assert_eq!(self::errors(&input, Yaml, Json).len(), 21);
 }
 
 // --------------------------------------------------------------- Detection

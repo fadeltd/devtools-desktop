@@ -104,10 +104,6 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn position(&self, at: usize) -> Position {
-        Position::at(self.text, at)
-    }
-
     fn node(
         &mut self,
         (event, span): (Event<'a>, Span),
@@ -122,12 +118,10 @@ impl<'a> Reader<'a> {
         let measured = match event {
             Event::Alias { anchor_id, .. } => return self.alias(anchor_id, at, depth),
             Event::UnresolvedAlias { name, .. } => {
-                let position = self.position(at);
-                self.reading.errors.add(|| {
+                self.reading.errors.add_at(self.text, at, || {
                     let name = short(&name);
                     invalid(format!("The alias *{name} has no anchor &{name} before it"))
                         .hint("Define the anchor (&name) before any alias (*name) that uses it.")
-                        .at(position)
                 });
                 Measured { node: Node { at, value: Value::Null }, size: 1, depth: 0 }
             }
@@ -221,14 +215,11 @@ impl<'a> Reader<'a> {
                 None => members.push(key, node),
                 Some(index) if merged.remove(&index) => members.replace(index, node),
                 Some(_) => {
-                    let position = self.position(key_at);
-                    self.reading.errors.add(|| {
-                        invalid(format!("The key {:?} is already in this map", short(&key)))
-                            .hint(
-                                "Keys must be unique in YAML. Many parsers silently keep the last \
+                    self.reading.errors.add_at(self.text, key_at, || {
+                        invalid(format!("The key {:?} is already in this map", short(&key))).hint(
+                            "Keys must be unique in YAML. Many parsers silently keep the last \
                                  one, so the earlier value would be lost.",
-                            )
-                            .at(position)
+                        )
                     });
                 }
             }
@@ -254,10 +245,9 @@ impl<'a> Reader<'a> {
             _ => add(source),
         };
         if !all_maps {
-            let position = self.position(source.at);
-            self.reading
-                .unconvertible
-                .add(|| invalid("A merge key (<<) needs a map, or a list of maps").at(position));
+            self.reading.unconvertible.add_at(self.text, source.at, || {
+                invalid("A merge key (<<) needs a map, or a list of maps")
+            });
         }
     }
 
@@ -270,10 +260,9 @@ impl<'a> Reader<'a> {
             Value::Bool(false) => "false".into(),
             Value::Float(other) => special_float(&other).into(),
             Value::List(_) | Value::Map(_) => {
-                let position = self.position(key.at);
-                self.reading
-                    .unconvertible
-                    .add(|| invalid("Only YAML can have a list or a map as a key").at(position));
+                self.reading.unconvertible.add_at(self.text, key.at, || {
+                    invalid("Only YAML can have a list or a map as a key")
+                });
                 return None;
             }
         })
@@ -307,10 +296,9 @@ impl<'a> Reader<'a> {
             }
         };
         value.unwrap_or_else(|| {
-            let position = self.position(offset(span));
-            self.reading.errors.add(|| {
+            self.reading.errors.add_at(self.text, offset(span), || {
                 let (tag, text) = (written_tag(tag), short(text));
-                invalid(format!("{text:?} does not fit its tag {tag}")).at(position)
+                invalid(format!("{text:?} does not fit its tag {tag}"))
             });
             Value::Null
         })
@@ -325,11 +313,9 @@ impl<'a> Reader<'a> {
 
     fn unknown_tag(&mut self, tag: &Tag, span: &Span) {
         let at = span.tag_start().and_then(|mark| mark.byte_offset()).unwrap_or(offset(span));
-        let position = self.position(at);
-        self.reading.unconvertible.add(|| {
+        self.reading.unconvertible.add_at(self.text, at, || {
             invalid(format!("The tag {} has no equivalent outside YAML", written_tag(tag)))
                 .hint("Tags are never evaluated here. Remove the tag to convert the plain value.")
-                .at(position)
         });
     }
 

@@ -180,6 +180,10 @@ impl Problems {
         }
     }
 
+    pub fn add_at(&mut self, text: &str, at: usize, error: impl FnOnce() -> ToolError) {
+        self.add(|| error().at(Position::at(text, at)));
+    }
+
     pub fn is_empty(&self) -> bool {
         self.total == 0
     }

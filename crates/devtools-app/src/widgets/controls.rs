@@ -163,20 +163,25 @@ pub fn dropdown<T: PartialEq + Copy>(
 ) -> bool {
     let before = *value;
     let selected = options.iter().find(|(option, _)| option == value).map_or("", |(_, name)| name);
+    menu(ui, label, selected, |ui| {
+        for (option, name) in options {
+            ui.selectable_value(value, *option, *name);
+        }
+    });
+    *value != before
+}
+
+/// A dropdown whose choices are only made while it is open.
+pub fn menu(ui: &mut Ui, label: &str, selected: &str, choices: impl FnOnce(&mut Ui)) {
     wrap_before(ui, text_width(ui, label) + 12.0 + ui.spacing().combo_width);
     ui.horizontal(|ui| {
         let name = ui.label(RichText::new(label).color(theme::MUTED));
         ComboBox::from_id_salt(label)
             .selected_text(selected)
-            .show_ui(ui, |ui| {
-                for (option, name) in options {
-                    ui.selectable_value(value, *option, *name);
-                }
-            })
+            .show_ui(ui, choices)
             .response
             .labelled_by(name.id);
     });
-    *value != before
 }
 
 /// Two equal panes, side by side or stacked. `add` runs with 0, then 1.

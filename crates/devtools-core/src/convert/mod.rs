@@ -12,7 +12,7 @@ use std::collections::HashSet;
 
 use crate::json::{Style, rounded_by_javascript};
 use crate::text::{is_blank, short};
-use crate::{ErrorKind, Position, ToolError};
+use crate::{ErrorKind, ToolError};
 use value::{Float, Node, Problems, Step, Value, invalid, path};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -288,10 +288,9 @@ impl<'a> Inspector<'a> {
     fn inspect<'n>(&mut self, node: &'n Node, steps: &mut Vec<Step<'n>>) {
         match &node.value {
             Value::Null if self.to == Format::Toml && self.seen.insert(node.at) => {
-                self.nulls.add(|| {
+                self.nulls.add_at(self.text, node.at, || {
                     invalid(format!("{} is null, and TOML has no null", path(steps)))
                         .hint("Remove the key, or give it a value such as \"\" or false.")
-                        .at(Position::at(self.text, node.at))
                 });
             }
             Value::Int(digits) if self.to == Format::Json => {
