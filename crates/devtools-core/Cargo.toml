@@ -13,10 +13,16 @@ workspace = true
 
 [dependencies]
 base64 = "0.23"
+granit-parser = "3.1"
 hmac = "0.13"
+icu_collator = "2.4"
+icu_normalizer = "2.4"
+icu_properties = "2.4"
+icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
 md-5 = "0.11"
 serde = "1"
 serde_json = "1.0.157"
 sha1 = "0.11"
 sha2 = "0.11"
 similar = { version = "3.3", features = ["inline", "unicode"] }
+toml = { version = "1.2", default-features = false, features = ["std", "parse", "preserve_order"] }

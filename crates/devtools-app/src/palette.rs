@@ -130,7 +130,7 @@ mod tests {
 
     #[test]
     fn matches_titles_and_keywords_in_any_case() {
-        assert_eq!(titles("JSON"), ["JSON Formatter"]);
+        assert_eq!(titles("JSON"), ["JSON Formatter", "YAML / TOML / JSON"]);
         assert_eq!(titles("minify"), ["JSON Formatter"]);
         assert_eq!(titles("b64"), ["Base64"]);
         assert_eq!(titles("compare text"), ["Diff Checker"]);

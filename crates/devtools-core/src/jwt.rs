@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 
 use crate::json::{self, Options, Style};
+use crate::text::short;
 use crate::{ErrorKind, Position, ToolError, base64};
 
 /// A token taken apart. A part that cannot be read is `None` or invalid and has
@@ -377,15 +378,6 @@ fn member<'a>(members: &Members<'a>, name: &str) -> Option<&'a str> {
 /// which UTF-8 cannot hold.
 fn text(json: &str) -> Option<String> {
     serde_json::from_str(json).ok()
-}
-
-/// Values can be megabytes long, and nobody wants them in a sentence.
-fn short(value: &str) -> String {
-    const MAX: usize = 40;
-    match value.char_indices().nth(MAX) {
-        Some((end, _)) => format!("{}…", &value[..end]),
-        None => value.to_owned(),
-    }
 }
 
 fn describe(json: &str) -> String {

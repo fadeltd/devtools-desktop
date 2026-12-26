@@ -4,7 +4,8 @@ use eframe::egui::{Context, Ui};
 
 use crate::files::OpenedFile;
 use crate::tools::{
-    base64::Base64Tool, diff::DiffTool, hash::HashTool, json::JsonTool, jwt::JwtTool, url::UrlTool,
+    base64::Base64Tool, convert::ConvertTool, diff::DiffTool, hash::HashTool, json::JsonTool,
+    jwt::JwtTool, list::ListTool, text_stats::TextStatsTool, url::UrlTool,
 };
 
 pub trait Tool {
@@ -57,5 +58,23 @@ pub const TOOLS: &[ToolDef] = &[
         blurb: "Hash text and files, sign with a key and check a hash",
         keywords: &["md5", "sha1", "sha256", "sha384", "sha512", "checksum", "digest", "signature"],
         create: || Box::new(HashTool::default()),
+    },
+    ToolDef {
+        title: "YAML / TOML / JSON",
+        blurb: "Convert configuration files between formats",
+        keywords: &["converter", "yml", "config", "transform", "yaml to json", "json to yaml"],
+        create: || Box::new(ConvertTool::default()),
+    },
+    ToolDef {
+        title: "List Tools",
+        blurb: "Sort lines, remove duplicates and trim",
+        keywords: &["sort", "dedupe", "unique", "duplicates", "trim", "lines", "crlf", "natural"],
+        create: || Box::new(ListTool::default()),
+    },
+    ToolDef {
+        title: "Text Stats",
+        blurb: "Count characters, words, lines and reading time",
+        keywords: &["word count", "characters", "length", "frequency", "reading time", "bytes"],
+        create: || Box::new(TextStatsTool::default()),
     },
 ];
