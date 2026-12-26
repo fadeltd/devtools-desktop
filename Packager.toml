@@ -1,0 +1,46 @@
+# Read by cargo-packager. The scripts put the finished binary in
+# target/package first, so one config serves every platform.
+name = "devtools-desktop"
+productName = "DevTools"
+version = "0.1.0"
+identifier = "dev.fadeltd.devtools"
+description = "Offline developer toolbox: JSON, diff and Base64"
+homepage = "https://devtools.fadeltd.dev"
+authors = ["fadeltd"]
+publisher = "fadeltd"
+copyright = "Copyright (c) 2026 fadeltd"
+category = "DeveloperTool"
+licenseFile = "LICENSE"
+binariesDir = "target/package"
+outDir = "dist"
+icons = [
+  "crates/devtools-app/assets/32x32.png",
+  "crates/devtools-app/assets/icon.png",
+  "crates/devtools-app/assets/icon.icns",
+  "crates/devtools-app/assets/icon.ico",
+]
+resources = ["LICENSE", "NOTICE", "target/package/THIRD-PARTY-LICENSES.txt"]
+
+[[binaries]]
+path = "devtools-desktop"
+main = true
+
+[macos]
+minimumSystemVersion = "11.0"
+
+[nsis]
+# No administrator prompt.
+installMode = "currentUser"
+
+[deb]
+# Loaded at run time, so the packager cannot find them by itself.
+depends = [
+  "libegl1",
+  "libwayland-client0",
+  "libx11-6",
+  "libx11-xcb1",
+  "libxcursor1",
+  "libxi6",
+  "libxkbcommon0",
+  "libxkbcommon-x11-0",
+]
