@@ -828,6 +828,14 @@ mod tests {
             harness.get_by_label("Swap").accesskit_node().is_disabled()
         };
         assert!(swap_is_off(&harness));
+        // Without a result, Swap keeps the input.
+        harness.get_all_by_label("YAML").last().unwrap().click();
+        harness.step();
+        wait_for(&mut harness, "This is already YAML");
+        assert!(!swap_is_off(&harness));
+        harness.get_all_by_label("TOML").last().unwrap().click();
+        harness.step();
+        wait_for(&mut harness, "b = 2\n");
         choose(&mut harness, "Document", "All");
         wait_for(&mut harness, "Pick the document to convert");
         assert!(!swap_is_off(&harness));
