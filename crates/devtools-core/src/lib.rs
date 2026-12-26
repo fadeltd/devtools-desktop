@@ -4,6 +4,8 @@
 //! [`ToolError`] out. No UI, no I/O and no global state, so the same code can
 //! serve the desktop app, a CLI and tests.
 
+pub mod base64;
+pub mod diff;
 mod error;
 pub mod json;
 mod position;
