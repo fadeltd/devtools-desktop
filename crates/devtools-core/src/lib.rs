@@ -7,8 +7,11 @@
 pub mod base64;
 pub mod diff;
 mod error;
+pub mod hash;
 pub mod json;
+pub mod jwt;
 mod position;
+pub mod url;
 
 pub use error::{ErrorKind, ToolError};
 pub use position::Position;

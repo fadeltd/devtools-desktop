@@ -3,7 +3,9 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use eframe::egui::{Event, Frame, Id, Margin, ScrollArea, TextBuffer, TextEdit, TextStyle, Ui};
+use eframe::egui::{
+    Context, Event, Frame, Id, Margin, ScrollArea, TextBuffer, TextEdit, TextStyle, Ui,
+};
 
 use super::controls::focus_ring;
 use super::document::Document;
@@ -88,6 +90,16 @@ impl TextPane {
             }
             Content::Large(document) => viewer(ui, id, document),
         }
+    }
+}
+
+/// Drop the undo history of a field, so that undo cannot bring a cleared secret
+/// back.
+pub fn forget_undo(ctx: &Context, id: &str) {
+    let id = Id::unique(id);
+    if let Some(mut state) = TextEdit::load_state(ctx, id) {
+        state.clear_undoer();
+        state.store(ctx, id);
     }
 }
 

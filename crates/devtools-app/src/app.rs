@@ -168,6 +168,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
+    use devtools_core::hash;
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT, Queryable};
 
@@ -271,11 +272,13 @@ mod tests {
         let mut harness = harness();
         open_tool(&mut harness, "compare");
         harness.get_by_label("Swap sides");
-        // Down once from the top of the full list.
+        // Up wraps to the end of the list and down wraps back. Base64 is third.
         harness.key_press_modifiers(Modifiers::COMMAND, Key::K);
         harness.run_steps(2);
-        harness.key_press(Key::ArrowUp);
-        harness.step();
+        for key in [Key::ArrowUp, Key::ArrowDown, Key::ArrowDown, Key::ArrowDown] {
+            harness.key_press(key);
+            harness.step();
+        }
         harness.key_press(Key::Enter);
         harness.run_steps(2);
         harness.get_by_label("URL-safe");
@@ -327,6 +330,371 @@ mod tests {
         wait_for(&mut harness, "héllo");
         type_into(&mut harness, "base64-input", "$");
         wait_for(&mut harness, "Unexpected character '$'");
+    }
+
+    #[test]
+    fn encodes_a_url_as_it_is_typed_and_swaps_back() {
+        let mut harness = harness();
+        open_tool(&mut harness, "url encoder");
+        type_into(&mut harness, "url-input", "a b&c/é");
+        wait_for(&mut harness, "a%20b%26c%2F%C3%A9");
+        harness.get_by_label("Full URL").click();
+        harness.step();
+        wait_for(&mut harness, "a%20b&c/%C3%A9");
+        harness.get_by_label("Swap").click();
+        harness.step();
+        wait_for(&mut harness, "a b&c/é");
+    }
+
+    #[test]
+    fn explains_a_bad_escape_and_can_skip_it() {
+        let mut harness = harness();
+        open_tool(&mut harness, "url encoder");
+        harness.get_by_label("Decode").click();
+        harness.step();
+        type_into(&mut harness, "url-input", "a%20b%G1");
+        wait_for(&mut harness, "“%G1” is not a valid escape");
+        wait_for(&mut harness, "Line 1, column 6");
+        assert!(!shows(&harness, "Save as file"));
+        harness.get_by_label("Skip malformed").click();
+        harness.step();
+        wait_for(&mut harness, "a b%G1");
+        wait_for(&mut harness, "Left 1 malformed sequence as written");
+    }
+
+    #[test]
+    fn url_escapes_that_are_not_text_can_be_saved() {
+        let mut harness = harness();
+        open_tool(&mut harness, "url encoder");
+        harness.get_by_label("Decode").click();
+        harness.step();
+        type_into(&mut harness, "url-input", "caf%E9");
+        wait_for(&mut harness, "“%E9” is an incomplete UTF-8 character");
+        harness.get_by_label("Save as file…");
+    }
+
+    fn undo(harness: &mut Harness<'static, Option<App>>, id: &'static str) {
+        harness.ctx.memory_mut(|memory| memory.request_focus(Id::unique(id)));
+        harness.step();
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+        harness.run_steps(2);
+    }
+
+    const SHA256_ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    #[test]
+    fn hashes_text_and_recognises_a_pasted_hash() {
+        let mut harness = harness();
+        open_tool(&mut harness, "sha256");
+        harness.get_by_label("HMAC");
+        type_into(&mut harness, "hash-input", "abc");
+        wait_for(&mut harness, SHA256_ABC);
+        assert!(shows(&harness, "900150983cd24fb0d6963f7d28e17f72"));
+        type_into(&mut harness, "hash-expected", &format!("sha256:{}", SHA256_ABC.to_uppercase()));
+        wait_for(&mut harness, "Matches SHA-256");
+        harness.get_by_label("Base64url").click();
+        harness.step();
+        wait_for(&mut harness, "ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0");
+        type_into(&mut harness, "hash-input", "d");
+        wait_for(&mut harness, "No match");
+    }
+
+    #[test]
+    fn points_out_the_newline_that_echo_adds() {
+        let mut harness = harness();
+        open_tool(&mut harness, "sha256");
+        harness.get_by_label("HMAC");
+        type_into(&mut harness, "hash-expected", SHA256_ABC);
+        type_into(&mut harness, "hash-input", "abc\n");
+        wait_for(&mut harness, "No match");
+        wait_for(&mut harness, "Ends with a line break");
+        harness.get_by_label("Ignore one final line break").click();
+        harness.step();
+        wait_for(&mut harness, "Matches SHA-256");
+    }
+
+    #[test]
+    fn a_dropped_file_is_hashed_byte_for_byte() {
+        let mut harness = harness();
+        open_tool(&mut harness, "sha256");
+        harness.get_by_label("HMAC");
+        // printf '\xff\r\n' | md5
+        drop_files(&mut harness, &[("pixel.bin", b"\xff\r\n")]);
+        wait_for(&mut harness, "99bdabbc213b859aced015a18d1374a7");
+        harness.get_by_label("pixel.bin");
+        assert!(!shows(&harness, "Ends with a line break"));
+    }
+
+    #[test]
+    fn signs_with_a_hidden_key_that_cannot_be_saved() {
+        let mut harness = harness();
+        open_tool(&mut harness, "hmac");
+        assert!(!shows(&harness, "Not saved"));
+        harness.get_by_label("HMAC").click();
+        harness.step();
+        harness.get_by_label("Not saved");
+        type_into(&mut harness, "hash-input", "what do ya want for nothing?");
+        wait_for(&mut harness, "Enter a key");
+        type_into(&mut harness, "hash-key", "Jefe");
+        wait_for(&mut harness, "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+        assert!(!shows(&harness, "Jefe"));
+        assert!(!shows(&harness, "Save…"));
+        harness.get_by_label("Show").click();
+        harness.step();
+        wait_for(&mut harness, "Jefe");
+    }
+
+    #[test]
+    fn explains_a_bad_key_without_showing_it() {
+        let mut harness = harness();
+        open_tool(&mut harness, "hmac");
+        harness.get_by_label("HMAC").click();
+        harness.step();
+        harness.get_by_label("Not saved");
+        type_into(&mut harness, "hash-input", "abc");
+        type_into(&mut harness, "hash-key", "4a6g");
+        harness.get_by_label("Hex").click();
+        harness.step();
+        wait_for(&mut harness, "'g' is not a hex digit");
+        wait_for(&mut harness, "Line 1, column 4");
+        assert!(!shows(&harness, "4a6g"));
+    }
+
+    #[test]
+    fn points_out_a_key_pasted_with_its_line_break() {
+        let mut harness = harness();
+        open_tool(&mut harness, "hmac");
+        harness.get_by_label("HMAC").click();
+        harness.step();
+        harness.get_by_label("Not saved");
+        type_into(&mut harness, "hash-input", "abc");
+        type_into(&mut harness, "hash-key", "secret\n");
+        wait_for(&mut harness, "The key starts or ends with a space");
+    }
+
+    #[test]
+    fn a_cleared_key_cannot_be_brought_back() {
+        let mut harness = harness();
+        open_tool(&mut harness, "hmac");
+        harness.get_by_label("HMAC").click();
+        harness.step();
+        harness.get_by_label("Show").click();
+        harness.step();
+        for (id, text) in [("hash-key", "hunter2"), ("hash-input", "my message")] {
+            type_into(&mut harness, id, text);
+            // The editor records an undo step once the text has settled.
+            harness.run_steps(20);
+            assert!(shows(&harness, text));
+        }
+        harness.get_by_label("Clear").click();
+        harness.run_steps(2);
+        for (id, text) in [("hash-key", "hunter2"), ("hash-input", "my message")] {
+            assert!(!shows(&harness, text));
+            undo(&mut harness, id);
+            assert!(!shows(&harness, text), "undo brought {text} back");
+        }
+    }
+
+    /// A token with some payload. Its signature is the three bytes `sig`.
+    fn jwt(payload: &str) -> String {
+        let part = |text: &str| {
+            let encoded = hash::format(text.as_bytes(), hash::Format::Base64Url);
+            encoded.trim_end_matches('=').to_owned()
+        };
+        format!("{}.{}.{}", part(r#"{"alg":"HS256","typ":"JWT"}"#), part(payload), part("sig"))
+    }
+
+    #[test]
+    fn decodes_a_token_without_offering_to_save_it() {
+        let mut harness = harness();
+        open_tool(&mut harness, "jwt");
+        harness.get_by_label("Not saved");
+        let token = jwt(r#"{"sub":"user-42","iat":1700000000,"exp":1700003600,"n":1e5}"#);
+        type_into(&mut harness, "jwt-input", &format!("Authorization: Bearer {token}"));
+        wait_for(&mut harness, "{\n  \"alg\": \"HS256\",\n  \"typ\": \"JWT\"\n}");
+        let payload = "{\n  \"sub\": \"user-42\",\n  \"iat\": 1700000000,\n  \"exp\": 1700003600,\n  \"n\": 1e5\n}";
+        assert!(shows(&harness, payload));
+        harness.get_by_label("Expired");
+        harness.get_by_label("Signature not verified");
+        assert!(shows(&harness, "2023-11-14 23:13:20 UTC"));
+        assert!(shows(&harness, "user-42"));
+        assert!(!shows(&harness, "Save"));
+    }
+
+    #[test]
+    fn a_broken_payload_does_not_hide_the_header() {
+        let mut harness = harness();
+        open_tool(&mut harness, "jwt");
+        harness.get_by_label("Not saved");
+        type_into(&mut harness, "jwt-input", "eyJhbGciOiJIUzI1NiJ9.e30!.c2ln");
+        wait_for(&mut harness, "{\n  \"alg\": \"HS256\"\n}");
+        assert!(shows(&harness, "Line 1, column 25"));
+        assert!(!shows(&harness, "Expired"));
+    }
+
+    #[test]
+    fn an_encrypted_token_shows_the_size_of_its_parts() {
+        let mut harness = harness();
+        open_tool(&mut harness, "jwt");
+        harness.get_by_label("Not saved");
+        // {"alg":"dir","enc":"A256GCM"}
+        let header = "eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0";
+        type_into(
+            &mut harness,
+            "jwt-input",
+            &format!("{header}..AAAAAAAAAAAAAAAA.AAAA.AAAAAAAAAAAAAAAAAAAAAA"),
+        );
+        wait_for(&mut harness, "This token is encrypted");
+        assert!(shows(&harness, "Initialization vector"));
+        assert!(shows(&harness, "12 bytes"));
+        assert!(shows(&harness, "16 bytes"));
+    }
+
+    #[test]
+    fn a_token_expires_while_it_is_on_screen() {
+        let mut harness = harness();
+        open_tool(&mut harness, "jwt");
+        harness.get_by_label("Not saved");
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+        type_into(&mut harness, "jwt-input", &jwt(&format!(r#"{{"exp":{}}}"#, now + 3)));
+        wait_for(&mut harness, "Not expired");
+        harness.run_steps(3);
+        assert!(!shows(&harness, "Working…"));
+        // Without another key press or mouse move.
+        while harness.query_by_label("Expired").is_none() {
+            assert!(std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() < now + 10, "never expired");
+            std::thread::sleep(Duration::from_millis(50));
+            harness.step();
+        }
+    }
+
+    #[test]
+    fn a_cleared_token_cannot_be_brought_back() {
+        let mut harness = harness();
+        open_tool(&mut harness, "jwt");
+        harness.get_by_label("Not saved");
+        let token = jwt(r#"{"sub":"user-42"}"#);
+        type_into(&mut harness, "jwt-input", &token);
+        wait_for(&mut harness, "user-42");
+        // The editor records an undo step once the text has settled.
+        harness.run_steps(20);
+        harness.get_by_label("Clear").click();
+        harness.run_steps(2);
+        undo(&mut harness, "jwt-input");
+        assert!(!shows(&harness, &token), "undo brought the token back");
+        assert!(!shows(&harness, "user-42"));
+    }
+
+    #[test]
+    fn an_old_status_never_shows_next_to_a_new_token() {
+        let mut harness = harness();
+        open_tool(&mut harness, "jwt");
+        harness.get_by_label("Not saved");
+        type_into(&mut harness, "jwt-input", &jwt(r#"{"exp":1700003600}"#));
+        wait_for(&mut harness, "Expired");
+        let new = jwt(r#"{"exp":4000000000}"#);
+        drop_files(&mut harness, &[("new.txt", new.as_bytes())]);
+        for _ in 0..1000 {
+            if shows(&harness, &new) {
+                assert!(harness.query_by_label("Expired").is_none(), "showed the old status");
+            }
+            if harness.query_by_label("Not expired").is_some() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+            harness.step();
+        }
+        panic!("never showed the new status");
+    }
+
+    #[test]
+    fn a_payload_with_long_values_is_not_cut_off() {
+        let mut harness = harness();
+        open_tool(&mut harness, "jwt");
+        harness.get_by_label("Not saved");
+        let id = "407408718192-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com";
+        let picture = format!("https://lh3.googleusercontent.com/a-/{}", "x".repeat(120));
+        let payload =
+            format!(r#"{{"azp":"{id}","aud":"{id}","picture":"{picture}","exp":1700003600}}"#);
+        type_into(&mut harness, "jwt-input", &jwt(&payload));
+        wait_for(&mut harness, "Claims");
+        let shown = format!(
+            "{{\n  \"azp\": \"{id}\",\n  \"aud\": \"{id}\",\n  \"picture\": \"{picture}\",\n  \"exp\": 1700003600\n}}"
+        );
+        // The text is as tall as all of its rows, even where its box cuts it off.
+        let text = harness.get_by_value(&shown).rect();
+        let claims = harness.get_by_label("Claims").rect();
+        assert!(text.bottom() <= claims.top(), "{text:?} runs into {claims:?}");
+    }
+
+    #[test]
+    fn clear_forgets_the_decoded_payload_too() {
+        let mut harness = harness();
+        open_tool(&mut harness, "jwt");
+        harness.get_by_label("Not saved");
+        type_into(&mut harness, "jwt-input", &jwt(r#"{"sub":"user-42"}"#));
+        wait_for(&mut harness, "user-42");
+        for id in ["jwt-header", "jwt-payload"] {
+            harness.ctx.memory_mut(|memory| memory.request_focus(Id::unique(id)));
+            harness.run_steps(20);
+        }
+        let remembered = |harness: &Harness<'static, Option<App>>, id: &str| {
+            let state = egui::TextEdit::load_state(&harness.ctx, Id::unique(id)).unwrap();
+            state.undoer().has_undo(&Default::default())
+        };
+        assert!(remembered(&harness, "jwt-payload"), "nothing to forget");
+        harness.get_by_label("Clear").click();
+        harness.run_steps(2);
+        for id in ["jwt-header", "jwt-payload"] {
+            assert!(!remembered(&harness, id), "{id} is still in memory");
+        }
+    }
+
+    #[test]
+    fn points_out_windows_line_endings_in_a_text_file() {
+        let mut harness = harness();
+        open_tool(&mut harness, "sha256");
+        harness.get_by_label("HMAC");
+        drop_files(&mut harness, &[("notes.txt", b"a\r\nb\r\n")]);
+        wait_for(&mut harness, "SHA-512");
+        assert!(shows(&harness, "Has Windows line endings"));
+        assert!(!shows(&harness, "Ignore one final line break"));
+    }
+
+    #[test]
+    fn says_when_the_final_line_break_is_left_out() {
+        let mut harness = harness();
+        open_tool(&mut harness, "sha256");
+        harness.get_by_label("HMAC");
+        type_into(&mut harness, "hash-input", "abc\n");
+        wait_for(&mut harness, "which is hashed too");
+        harness.get_by_label("Ignore one final line break").click();
+        harness.step();
+        wait_for(&mut harness, SHA256_ABC);
+        assert!(!shows(&harness, "hashed too"));
+        assert!(shows(&harness, "which is not hashed"));
+    }
+
+    #[test]
+    fn points_out_line_breaks_inside_a_pasted_key() {
+        let mut harness = harness();
+        open_tool(&mut harness, "hmac");
+        harness.get_by_label("HMAC").click();
+        harness.step();
+        harness.get_by_label("Not saved");
+        type_into(&mut harness, "hash-input", "abc");
+        type_into(&mut harness, "hash-key", "my key");
+        wait_for(&mut harness, "SHA-512");
+        assert!(!shows(&harness, "line breaks"));
+        harness.get_by_label("Clear").click();
+        harness.run_steps(2);
+        type_into(&mut harness, "hash-input", "abc");
+        type_into(&mut harness, "hash-key", "line1\nline2");
+        wait_for(&mut harness, "SHA-512");
+        assert!(shows(&harness, "The pasted key had line breaks"));
+        harness.get_by_label("Clear").click();
+        harness.run_steps(2);
+        assert!(!shows(&harness, "The pasted key had line breaks"));
     }
 
     #[test]
@@ -463,6 +831,41 @@ mod tests {
         base64.step();
         wait_for(&mut base64, "Save as file");
         shot(&mut base64, "base64-binary");
+
+        let mut url = harness();
+        open_tool(&mut url, "url encoder");
+        type_into(&mut url, "url-input", "名前 = a&b/c?d");
+        wait_for(&mut url, "%E5%90%8D%E5%89%8D%20%3D%20a%26b%2Fc%3Fd");
+        shot(&mut url, "url");
+
+        let mut hash = harness();
+        open_tool(&mut hash, "sha256");
+        type_into(&mut hash, "hash-input", "abc\n");
+        type_into(&mut hash, "hash-expected", SHA256_ABC);
+        wait_for(&mut hash, "No match");
+        shot(&mut hash, "hash");
+        hash.get_by_label("HMAC").click();
+        hash.step();
+        type_into(&mut hash, "hash-key", "secret ");
+        wait_for(&mut hash, "starts or ends with a space");
+        wait_for(&mut hash, "SHA-512");
+        shot(&mut hash, "hmac");
+
+        let mut token = harness();
+        open_tool(&mut token, "jwt");
+        let payload = r#"{"iss":"https://auth.example.com","sub":"user-42","aud":"407408718192-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com","iat":1700000000,"exp":1700003600,"name":"山田 😀","roles":["admin","editor"]}"#;
+        type_into(&mut token, "jwt-input", &jwt(payload));
+        wait_for(&mut token, "Signature not verified");
+        shot(&mut token, "jwt");
+        token.get_by_label("Clear").click();
+        token.run_steps(2);
+        type_into(
+            &mut token,
+            "jwt-input",
+            "eyJhbGciOiJub25lIn0.eyJzdWIiOiJhIiwibmJmIjo5OTk5OTk5OTk5fQ.c2ln!",
+        );
+        wait_for(&mut token, "Signature not verified");
+        shot(&mut token, "jwt-problems");
 
         let mut narrow = harness_sized(460.0, 700.0);
         type_into(&mut narrow, "json-input", "[1,2,3]");

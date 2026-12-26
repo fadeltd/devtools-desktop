@@ -20,6 +20,7 @@ An offline desktop developer toolbox in Rust, the companion to devtools.fadeltd.
 - **Engines are pure:** no UI crate, no I/O, no global state. All logic worth testing goes there.
 - **No network, ever.** `deny.toml` bans HTTP and TLS crates. Do not loosen it.
 - **Never enable eframe's `persistence` feature.** The footer says "Nothing saved", and it has to stay true.
+- **Tools for secrets** show `controls::not_saved`, have no Save button, and call `forget_undo` for every field on Clear.
 - **Engines run through `Job`**, never on the UI thread.
 - **Never lay out large text in a `TextEdit`.** `TextPane` switches to the row viewer by itself; use it.
 - **Never replace invalid UTF-8.** Return an error, and offer the bytes as a file.

@@ -40,6 +40,20 @@ pub fn header(ui: &mut Ui, title: &str, note: &str, actions: impl FnOnce(&mut Ui
     );
 }
 
+/// Marks a tool that handles secrets. Those tools have no Save button.
+pub fn not_saved(ui: &mut Ui) {
+    Frame::new()
+        .stroke(theme::HAIRLINE)
+        .corner_radius(theme::CONTROL_RADIUS)
+        .inner_margin(Margin::symmetric(8, 3))
+        .show(ui, |ui| ui.label(RichText::new("Not saved").small().color(theme::MUTED)))
+        .response
+        .on_hover_text(
+            "What you enter here stays in memory. It is never written to disk or sent anywhere, \
+             and Clear removes it. Copying puts it on your clipboard.",
+        );
+}
+
 /// A borderless button for headers.
 pub fn action(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     let button = Button::new(RichText::new(label).color(theme::FG)).frame_when_inactive(false);
