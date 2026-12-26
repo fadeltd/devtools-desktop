@@ -155,6 +155,12 @@ plutil -lint "$app/Contents/Info.plist" >/dev/null
 
 if [ "$dev_sandbox" = false ]; then
   cp "$MAS_PROVISIONING_PROFILE" "$app/Contents/embedded.provisionprofile"
+  # A profile downloaded in a browser carries com.apple.quarantine, which App
+  # Store Connect rejects (error 91109).
+  xattr -cr "$app"
+  if xattr -lr "$app" | grep -q com.apple.quarantine; then
+    die "com.apple.quarantine is still set on files in $app."
+  fi
   codesign --force --options runtime --timestamp \
     --entitlements "$entitlements" \
     --sign "$app_identity" \
