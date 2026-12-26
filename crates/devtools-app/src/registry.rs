@@ -3,7 +3,7 @@
 use eframe::egui::{Context, Ui};
 
 use crate::files::OpenedFile;
-use crate::tools::{base64::Base64Tool, diff::DiffTool, json::JsonTool};
+use crate::tools::{base64::Base64Tool, diff::DiffTool, json::JsonTool, url::UrlTool};
 
 pub trait Tool {
     fn ui(&mut self, ui: &mut Ui);
@@ -37,5 +37,11 @@ pub const TOOLS: &[ToolDef] = &[
         blurb: "Encode and decode text and files",
         keywords: &["b64", "base64url", "encode", "decode", "url safe", "binary"],
         create: || Box::new(Base64Tool::default()),
+    },
+    ToolDef {
+        title: "URL Encoder",
+        blurb: "Percent-encode and decode text, URLs and form data",
+        keywords: &["percent", "escape", "uri", "urlencode", "decode", "query string", "form"],
+        create: || Box::new(UrlTool::default()),
     },
 ];

@@ -271,11 +271,13 @@ mod tests {
         let mut harness = harness();
         open_tool(&mut harness, "compare");
         harness.get_by_label("Swap sides");
-        // Down once from the top of the full list.
+        // Up wraps to the end of the list and down wraps back. Base64 is third.
         harness.key_press_modifiers(Modifiers::COMMAND, Key::K);
         harness.run_steps(2);
-        harness.key_press(Key::ArrowUp);
-        harness.step();
+        for key in [Key::ArrowUp, Key::ArrowDown, Key::ArrowDown, Key::ArrowDown] {
+            harness.key_press(key);
+            harness.step();
+        }
         harness.key_press(Key::Enter);
         harness.run_steps(2);
         harness.get_by_label("URL-safe");
@@ -327,6 +329,47 @@ mod tests {
         wait_for(&mut harness, "héllo");
         type_into(&mut harness, "base64-input", "$");
         wait_for(&mut harness, "Unexpected character '$'");
+    }
+
+    #[test]
+    fn encodes_a_url_as_it_is_typed_and_swaps_back() {
+        let mut harness = harness();
+        open_tool(&mut harness, "url encoder");
+        type_into(&mut harness, "url-input", "a b&c/é");
+        wait_for(&mut harness, "a%20b%26c%2F%C3%A9");
+        harness.get_by_label("Full URL").click();
+        harness.step();
+        wait_for(&mut harness, "a%20b&c/%C3%A9");
+        harness.get_by_label("Swap").click();
+        harness.step();
+        wait_for(&mut harness, "a b&c/é");
+    }
+
+    #[test]
+    fn explains_a_bad_escape_and_can_skip_it() {
+        let mut harness = harness();
+        open_tool(&mut harness, "url encoder");
+        harness.get_by_label("Decode").click();
+        harness.step();
+        type_into(&mut harness, "url-input", "a%20b%G1");
+        wait_for(&mut harness, "“%G1” is not a valid escape");
+        wait_for(&mut harness, "Line 1, column 6");
+        assert!(!shows(&harness, "Save as file"));
+        harness.get_by_label("Skip malformed").click();
+        harness.step();
+        wait_for(&mut harness, "a b%G1");
+        wait_for(&mut harness, "Left 1 malformed sequence as written");
+    }
+
+    #[test]
+    fn url_escapes_that_are_not_text_can_be_saved() {
+        let mut harness = harness();
+        open_tool(&mut harness, "url encoder");
+        harness.get_by_label("Decode").click();
+        harness.step();
+        type_into(&mut harness, "url-input", "caf%E9");
+        wait_for(&mut harness, "“%E9” is an incomplete UTF-8 character");
+        harness.get_by_label("Save as file…");
     }
 
     #[test]

@@ -210,7 +210,7 @@ impl Problem {
             Self { cut_short: true, .. } => (
                 ErrorKind::NotUtf8,
                 "is an incomplete UTF-8 character",
-                "The rest of the character is missing. The text may have been cut off.",
+                "The text may have been cut off, or encoded as Latin-1 or another older encoding.",
             ),
             _ => (
                 ErrorKind::NotUtf8,
