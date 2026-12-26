@@ -13,6 +13,7 @@ pub mod jwt;
 pub mod list;
 mod position;
 mod text;
+pub mod text_stats;
 pub mod url;
 
 pub use error::{ErrorKind, ToolError};

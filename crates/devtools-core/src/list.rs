@@ -6,12 +6,9 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use icu_collator::options::{CollatorOptions, Strength};
-use icu_collator::preferences::CollationNumericOrdering;
-use icu_collator::{Collator, CollatorBorrowed, CollatorPreferences};
 use icu_normalizer::{ComposingNormalizer, ComposingNormalizerBorrowed};
 
-use crate::text::{is_blank, is_space, split_lines};
+use crate::text::{collator, is_blank, is_space, split_lines};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Options {
@@ -270,18 +267,6 @@ fn sorted<'a>(lines: Lines<'a>, sort: Sort, options: &Options) -> Lines<'a> {
             body
         }
     }
-}
-
-/// The standard Unicode order, which browsers use too when no language needs
-/// something else. Ignoring case still tells `a` from `á`.
-fn collator(numeric: bool, case_sensitive: bool) -> CollatorBorrowed<'static> {
-    let mut preferences = CollatorPreferences::default();
-    if numeric {
-        preferences.numeric_ordering = Some(CollationNumericOrdering::True);
-    }
-    let mut options = CollatorOptions::default();
-    options.strength = Some(if case_sensitive { Strength::Tertiary } else { Strength::Secondary });
-    Collator::try_new(preferences, options).expect("the root collation is compiled in")
 }
 
 fn count_lookalikes(lines: &Lines) -> usize {

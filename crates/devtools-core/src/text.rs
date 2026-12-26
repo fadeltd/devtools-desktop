@@ -1,4 +1,9 @@
-//! What counts as whitespace in JavaScript, so results match the web version.
+//! Whitespace, line and ordering rules shared by the text tools. They follow
+//! JavaScript, so results match the web version.
+
+use icu_collator::options::{CollatorOptions, Strength};
+use icu_collator::preferences::CollationNumericOrdering;
+use icu_collator::{Collator, CollatorBorrowed, CollatorPreferences};
 
 /// `\s`: Unicode whitespace, plus the byte order mark, minus U+0085.
 pub(crate) fn is_space(c: char) -> bool {
@@ -23,6 +28,18 @@ pub(crate) fn split_lines(text: &str) -> impl Iterator<Item = &str> {
         rest = Some(&current[end + skip..]);
         Some(&current[..end])
     })
+}
+
+/// The standard Unicode order, which browsers use too when no language needs
+/// something else. Ignoring case still tells `a` from `á`.
+pub(crate) fn collator(numeric: bool, case_sensitive: bool) -> CollatorBorrowed<'static> {
+    let mut preferences = CollatorPreferences::default();
+    if numeric {
+        preferences.numeric_ordering = Some(CollationNumericOrdering::True);
+    }
+    let mut options = CollatorOptions::default();
+    options.strength = Some(if case_sensitive { Strength::Tertiary } else { Strength::Secondary });
+    Collator::try_new(preferences, options).expect("the root collation is compiled in")
 }
 
 #[cfg(test)]
