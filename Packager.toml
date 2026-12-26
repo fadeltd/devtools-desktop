@@ -2,7 +2,7 @@
 # target/package first, so one config serves every platform.
 name = "devtools-desktop"
 productName = "DevTools"
-version = "0.1.0"
+version = "0.1.1"
 identifier = "dev.fadeltd.devtools"
 description = "Offline developer toolbox: JSON, YAML, TOML, diff, Base64, JWT, URL, hashes and text"
 # Only the .deb shows this. Without it, the package says "(none)".
