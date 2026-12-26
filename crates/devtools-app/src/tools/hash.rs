@@ -3,7 +3,7 @@ use std::sync::Arc;
 use devtools_core::hash::{self, Algorithm, Digest, Format, KeyEncoding, Notes};
 use devtools_core::{ErrorKind, ToolError};
 use eframe::egui::{
-    Align, Context, Frame, Id, Label, Layout, Margin, Panel, RichText, ScrollArea, TextEdit,
+    Align, Context, Event, Frame, Id, Label, Layout, Margin, Panel, RichText, ScrollArea, TextEdit,
     TextStyle, Ui,
 };
 
@@ -35,6 +35,8 @@ pub struct HashTool {
     key: String,
     key_encoding: KeyEncoding,
     show_key: bool,
+    /// The key was pasted with line breaks, which the field turned into spaces.
+    key_had_lines: bool,
     ignore_newline: bool,
     input: TextPane,
     /// A file to hash byte for byte. It takes the place of `input`.
@@ -58,6 +60,7 @@ impl Default for HashTool {
             key: String::new(),
             key_encoding: KeyEncoding::Text,
             show_key: false,
+            key_had_lines: false,
             ignore_newline: false,
             input: TextPane::default(),
             file: None,
@@ -90,8 +93,10 @@ impl HashTool {
         let key = (self.mode == Mode::Hmac).then(|| (self.key.clone(), self.key_encoding));
         let expected = self.expected.clone();
         self.job.submit(ctx, move || {
-            // Line breaks are only worth a remark in text: a file is what it is.
-            let notes = hash::inspect(if file.is_some() { "" } else { &text });
+            let notes = match &file {
+                Some(bytes) => inspect_file(bytes),
+                None => hash::inspect(&text),
+            };
             let data = match &file {
                 Some(bytes) => bytes,
                 None if ignore_newline => hash::without_final_newline(&text).as_bytes(),
@@ -128,6 +133,7 @@ impl HashTool {
         self.input = TextPane::default();
         self.file = None;
         self.key.clear();
+        self.key_had_lines = false;
         self.expected.clear();
         self.job.clear();
         for id in ["hash-input", "hash-key", "hash-expected"] {
@@ -140,6 +146,9 @@ impl HashTool {
     fn key_bar(&mut self, ui: &mut Ui) {
         toolbar(ui, "hash-key-bar", |ui| {
             ui.label(RichText::new("Key").color(theme::MUTED));
+            if let Some(pasted) = pasted_into(ui, "hash-key") {
+                self.key_had_lines |= pasted.trim().contains(['\n', '\r']);
+            }
             let field = field(&mut self.key, "hash-key", "The secret to sign with")
                 .password(!self.show_key)
                 .desired_width(280.0);
@@ -153,6 +162,9 @@ impl HashTool {
             ];
             changed |=
                 ui.push_id("key", |ui| segmented(ui, &mut self.key_encoding, &encodings)).inner;
+            if self.key.is_empty() {
+                self.key_had_lines = false;
+            }
             if changed {
                 let ctx = ui.ctx().clone();
                 self.run(&ctx);
@@ -186,11 +198,13 @@ impl HashTool {
                 ui.label(RichText::new(name).font(theme::semibold(13.0)));
                 ui.label(RichText::new(size_label(bytes.len())).color(theme::MUTED));
             });
-            return;
         }
         let notes = self.job.result().map(|outcome| outcome.notes);
         if let Some(notes) = notes.filter(|n| n.crlf > 0 || n.trailing_newlines > 0) {
             Panel::bottom("hash-notes").frame(Frame::NONE).show(ui, |ui| self.notes(ui, notes));
+        }
+        if self.file.is_some() {
+            return;
         }
         if self.input.edit(ui, "hash-input", "Type or paste text, or drop any file here") {
             self.run(&ctx);
@@ -205,9 +219,11 @@ impl HashTool {
         if notes.trailing_newlines == 0 {
             return;
         }
-        let text = match notes.trailing_newlines {
-            1 => "Ends with a line break, which is hashed too.".to_owned(),
-            n => format!("Ends with {n} line breaks, which are hashed too."),
+        let text = match (notes.trailing_newlines, self.ignore_newline) {
+            (1, false) => "Ends with a line break, which is hashed too.".to_owned(),
+            (1, true) => "Ends with a line break, which is not hashed.".to_owned(),
+            (n, false) => format!("Ends with {n} line breaks, which are hashed too."),
+            (n, true) => format!("Ends with {n} line breaks. The last one is not hashed."),
         };
         strip(ui, theme::WARN, &text);
         Frame::new().fill(theme::SURFACE).inner_margin(Margin::symmetric(12, 2)).show(ui, |ui| {
@@ -227,16 +243,22 @@ impl HashTool {
         Panel::bottom("hash-compare")
             .frame(Frame::new().fill(theme::SURFACE).inner_margin(Margin::symmetric(12, 8)))
             .show(ui, |ui| self.comparison(ui));
-        // The one-line field turns the line break into a space.
-        if signing && self.key_encoding == KeyEncoding::Text && self.key.trim() != self.key {
-            Panel::bottom("hash-key-note").frame(Frame::NONE).show(ui, |ui| {
-                strip(
-                    ui,
-                    theme::WARN,
-                    "The key starts or ends with a space, which is used as part of it. It may \
-                     have been copied with a line break.",
-                );
-            });
+        // The one-line field turns line breaks into spaces.
+        let had_lines = self.key_had_lines && self.key.contains(' ');
+        let key_note = if had_lines {
+            "The pasted key had line breaks, and each is now a space. If they belong to the key, \
+             this signature is wrong."
+        } else {
+            "The key starts or ends with a space, which is used as part of it. It may have been \
+             copied with a line break."
+        };
+        if signing
+            && self.key_encoding == KeyEncoding::Text
+            && (had_lines || self.key.trim() != self.key)
+        {
+            Panel::bottom("hash-key-note")
+                .frame(Frame::NONE)
+                .show(ui, |ui| strip(ui, theme::WARN, key_note));
         }
         let has_input = self.has_input();
         let format = self.format;
@@ -299,6 +321,26 @@ impl HashTool {
         };
         ui.label(RichText::new(text).color(color));
     }
+}
+
+/// Line breaks at the end belong to a file, so only Windows ones get a remark,
+/// and only in text: in an image they mean nothing.
+fn inspect_file(bytes: &[u8]) -> Notes {
+    let text = std::str::from_utf8(bytes).ok().filter(|text| !text.contains('\0'));
+    Notes { trailing_newlines: 0, ..hash::inspect(text.unwrap_or_default()) }
+}
+
+/// What is about to be pasted into a field. Look before the field takes it.
+fn pasted_into(ui: &Ui, id: &str) -> Option<String> {
+    if !ui.memory(|memory| memory.has_focus(Id::unique(id))) {
+        return None;
+    }
+    ui.input(|input| {
+        input.events.iter().find_map(|event| match event {
+            Event::Paste(text) => Some(text.clone()),
+            _ => None,
+        })
+    })
 }
 
 fn parse_key(key: &str, encoding: KeyEncoding) -> Result<Vec<u8>, ToolError> {

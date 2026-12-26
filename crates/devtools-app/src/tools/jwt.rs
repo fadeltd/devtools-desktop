@@ -21,6 +21,9 @@ use crate::{notice, theme};
 /// Longer JSON scrolls inside its own box, so the claims stay within reach.
 const MAX_JSON_ROWS: usize = 18;
 
+/// More than fits in that many rows, even on a very wide screen.
+const MAX_MEASURED_CHARS: usize = 10_000;
+
 /// The whole value is in the payload above the claims.
 const MAX_VALUE_CHARS: usize = 300;
 
@@ -50,13 +53,15 @@ struct View {
 
 struct Section {
     pane: TextPane,
-    rows: usize,
+    /// As much of the text as its box can show, for measuring the box.
+    start: String,
 }
 
 impl From<Json> for Section {
     fn from(json: Json) -> Self {
-        let rows = json.text.lines().take(MAX_JSON_ROWS).count().max(1);
-        Self { pane: json.text.into(), rows }
+        let lines: Vec<&str> = json.text.lines().take(MAX_JSON_ROWS).collect();
+        let start = clip(&lines.join("\n"), MAX_MEASURED_CHARS).0.to_owned();
+        Self { pane: json.text.into(), start }
     }
 }
 
@@ -130,7 +135,10 @@ impl JwtTool {
 
     fn clear(&mut self, ctx: &Context) {
         self.set_input(ctx, String::new());
-        forget_undo(ctx, "jwt-input");
+        // The decoded text cannot be edited, but the editor remembers it too.
+        for id in ["jwt-input", "jwt-header", "jwt-payload"] {
+            forget_undo(ctx, id);
+        }
         ctx.request_repaint();
     }
 
@@ -160,16 +168,17 @@ impl JwtTool {
     fn output_ui(&mut self, ui: &mut Ui) {
         let busy = self.job.busy() && !self.ticking;
         header(ui, "Decoded", if busy { "Working…" } else { "" }, |_| {});
+        if busy {
+            // The old token's status must not stand next to the new token.
+            return;
+        }
         let (view, validity) = match self.job.result() {
             Some(Outcome::Decoded { view, validity, .. }) => (view, validity),
             Some(Outcome::Failed { error, excerpt }) => {
                 return error_view(ui, error, excerpt.as_ref());
             }
             None => {
-                if !busy {
-                    placeholder(ui, "The header, payload and claims appear here");
-                }
-                return;
+                return placeholder(ui, "The header, payload and claims appear here");
             }
         };
         ScrollArea::vertical().id_salt("jwt-output").auto_shrink(false).show(ui, |ui| {
@@ -181,10 +190,10 @@ impl JwtTool {
                 strip(ui, theme::WARN, warning);
             }
             if let Some(section) = &view.header {
-                json(ui, "Header", "jwt-header", section, !busy);
+                json(ui, "Header", "jwt-header", section);
             }
             if let Some(section) = &view.payload {
-                json(ui, "Payload", "jwt-payload", section, !busy);
+                json(ui, "Payload", "jwt-payload", section);
             }
             if let Some(claims) = view.claims.as_ref().filter(|claims| !claims.is_empty()) {
                 header(ui, "Claims", "", |_| {});
@@ -235,14 +244,19 @@ fn status(ui: &mut Ui, view: &View, status: Status) {
     });
 }
 
-fn json(ui: &mut Ui, title: &str, id: &str, section: &Section, ready: bool) {
+fn json(ui: &mut Ui, title: &str, id: &str, section: &Section) {
     header(ui, title, "", |ui| {
-        if action(ui, "Copy", ready) {
+        if action(ui, "Copy", true) {
             copy(ui.ctx(), section.pane.text());
         }
     });
-    let row_height = ui.text_style_height(&TextStyle::Monospace);
-    let size = Vec2::new(ui.available_width(), section.rows as f32 * row_height + 20.0);
+    let width = ui.available_width();
+    // The viewer for large text does not wrap lines.
+    let wrap = if section.pane.is_read_only() { f32::INFINITY } else { width - 24.0 };
+    let font = TextStyle::Monospace.resolve(ui.style());
+    let most = MAX_JSON_ROWS as f32 * ui.text_style_height(&TextStyle::Monospace);
+    let text = ui.painter().layout(section.start.clone(), font, theme::FG, wrap);
+    let size = Vec2::new(width, text.size().y.min(most) + 20.0);
     ui.allocate_ui(size, |ui| {
         ui.set_min_size(size);
         section.pane.show(ui, id);
@@ -310,5 +324,19 @@ impl Tool for JwtTool {
             Ok(text) => self.set_input(ctx, text),
             Err(error) => notice::error(ctx, error),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_text_is_never_taken_for_a_tick_of_the_old_token() {
+        // While ticking, the old result stays on screen.
+        let ctx = Context::default();
+        let mut tool = JwtTool { ticking: true, ..JwtTool::default() };
+        tool.set_input(&ctx, "a.b.c".into());
+        assert!(tool.job.busy() && !tool.ticking);
     }
 }
